@@ -22,6 +22,7 @@ untuk menjalankan seluruh aplikasi.
 - [Pengembangan & pengujian](#pengembangan--pengujian)
 - [Troubleshooting](#troubleshooting)
 - [Tema](#tema)
+- [Bahasa](#bahasa)
 - [Keamanan](#keamanan)
 - [Backup](#backup)
 - [Catatan desain](#catatan-desain)
@@ -196,8 +197,10 @@ Alur umum:
 | POST | `/api/schedules/{id}/run` | Jalankan jadwal sekarang (202) |
 | GET | `/api/jobs?cluster={id}` | Daftar job (maks. 100 terbaru) |
 | GET | `/api/jobs/{id}` | Detail job beserta log |
-| GET | `/api/settings` | Pengaturan default (termasuk `theme`) |
-| PUT | `/api/settings` | Ubah pengaturan default; `theme` = `system` \| `dark` \| `light` |
+| GET | `/api/settings` | Pengaturan default (termasuk `theme` dan `language`) |
+| PUT | `/api/settings` | Ubah pengaturan default; `theme` = `system` \| `dark` \| `light`, `language` = `en` \| `id` |
+
+Nilai `language` di luar `en` / `id` ditolak dengan **400**. Bawaan: `en`.
 
 Aksi yang tersedia: `start`, `stop`, `restart`, `promote`, `rescan`, `add_node`, `destroy`.
 Backup: `backup` (manual/terjadwal) dan `restore` menjadi job tersendiri dengan log.
@@ -301,19 +304,91 @@ internal/engine/
 internal/api/                HTTP: halaman, JSON API, SSE
   handlers_feature.go        endpoint node/config/query/switchover/backup/schedule
   pages_feature.go           halaman node, backup, backups
+internal/i18n/               katalog pesan Inggris & Indonesia + formatter
+  i18n.go                    Lookup/T/Format/Error, Kind (404/409), bahasa aktif
+  catalog_en.go              katalog dasar bahasa Inggris (bawaan)
+  catalog_id.go              katalog dasar bahasa Indonesia
+  catalog_*.go               katalog per area (page, dashboard, cluster, node,
+                             deploy, backup, config, time, client/JS)
 internal/ui/
   render.go                  renderer template + helper (sparkline, timeAgo, humanSize)
   topology.go                view-model + generator SVG topologi
   templates/*.html           layout, dashboard, clusters, cluster, node, backup(s),
                              deploy, jobs, settings, node_card, query, backup_parts
+  assets/logo.svg            logo utama (sidebar 36px, hero dashboard 72px)
+  assets/favicon.svg         favicon sederhana untuk 16-32px
   assets/app.js              SSE client, aksi, wizard
   assets/features.js         config editor, query console, switchover, backup, modal
-  assets/theme.js            manajemen tema (system/dark/light, auto-save)
+  assets/theme.js            manajemen tema (system/dark/light) + pilihan bahasa, auto-save
   assets/app.css             hasil build Tailwind (token tema gelap & terang)
 web/src/app.css              sumber Tailwind (theme tokens, komponen, tema, animasi)
+tools/devwatch/              watcher pengembangan: build ulang + restart otomatis
+  main.go                    siklus build/restart, debounce, penanganan Ctrl+C
+  procattr_linux.go          process group + Pdeathsig (Linux)
+  procattr_other.go          process group (non-Linux)
 ```
 
 ## Pengembangan & pengujian
+
+### Mode watch (auto-reload saat develop)
+
+Template HTML, CSS, dan JS **di-embed ke dalam biner** (`go:embed`), sehingga perubahan berkas
+tersebut baru terlihat setelah build ulang. Mode watch menangani itu otomatis: setiap perubahan
+pada kode Go, template, CSS, JS, atau SVG memicu build ulang dan restart server.
+
+```bash
+# Cara termudah: Tailwind watch + Go/template watch sekaligus
+make dev
+
+# Hanya watcher Go/template (CSS di-build sekali di awal)
+make watch
+
+# Tanpa Makefile
+go run ./tools/devwatch -addr :8080 -state data/state.json
+```
+
+Buka **http://localhost:8080**. Setiap kali berkas disimpan, watcher akan mencetak
+`build selesai dalam …ms` lalu me-restart server; cukup refresh browser.
+
+Yang dipantau: `*.go`, `*.html`, `*.css`, `*.js`, `*.svg` — dengan `node_modules/`, `.git/`,
+dan `data/` diabaikan.
+
+Perilaku saat pengembangan:
+
+| Situasi | Yang terjadi |
+|---------|--------------|
+| Berkas berubah | Build ulang, server lama dihentikan rapi, server baru dijalankan. |
+| **Build gagal** (mis. sintaks rusak) | Server lama **tetap berjalan** agar sesi tidak terputus; pesan error dicetak. |
+| `Ctrl+C` | Server anak dihentikan, port dilepas, tidak ada proses tertinggal. |
+| Beberapa berkas disimpan beruntun | Perubahan digabung (debounce 350 ms) menjadi satu build. |
+
+Opsi yang tersedia:
+
+```bash
+go run ./tools/devwatch -h
+#  -addr      alamat listen HTTP            (default ":8080")
+#  -state     lokasi file state JSON        (default "data/state.json")
+#  -bin       lokasi biner hasil build      (default: $TMPDIR/cluster-master-dev)
+#  -debounce  jeda penggabungan perubahan   (default 350ms)
+#  -interval  interval pemindaian berkas    (default 400ms)
+```
+
+Catatan: watcher hanya memakai pustaka standar Go (polling mtime), jadi **tidak menambah
+dependensi** dan tidak perlu memasang `air`/`watchexec`/`entr`.
+
+Siklus kerjanya:
+
+```
+simpan berkas → devwatch mendeteksi mtime berubah → go build → SIGTERM server lama
+             → jalankan biner baru → refresh browser
+```
+
+`make dev` menjalankan dua proses berdampingan: **Tailwind watch** (menulis
+`internal/ui/assets/app.css` setiap ada class baru) dan **devwatch** (build + restart). Karena
+`app.css` termasuk yang dipantau, perubahan class Tailwind pun memicu rebuild otomatis —
+keduanya cukup dengan satu perintah.
+
+### Perintah lain
 
 ```bash
 # CSS watch saat mengubah template/JS
@@ -335,7 +410,8 @@ Cakupan tes saat ini:
   node/config/query/switchover/backup/schedule, streaming SSE (termasuk nama event).
 
 Setelah mengubah CSS (`web/src/app.css`) atau class Tailwind di template/JS, jalankan
-`npm run build:css` agar `internal/ui/assets/app.css` diperbarui — file itulah yang di-embed.
+`npm run build:css` (atau `make css`) agar `internal/ui/assets/app.css` diperbarui — file
+itulah yang di-embed. Mode `make dev` menjalankan Tailwind watch sehingga langkah ini otomatis.
 
 ## Troubleshooting
 
@@ -372,6 +448,37 @@ Cara kerjanya:
   (`--cm-topo-*`).
 - Memilih tema langsung berlaku dan **tersimpan otomatis**; tombol "Simpan pengaturan"
   tetap tersedia untuk pengaturan lain.
+
+## Bahasa
+
+Antarmuka tersedia dalam **dua bahasa** dan **bahasa Inggris adalah bawaan**:
+
+| Bahasa | Kode | Label |
+|--------|------|-------|
+| English (default) | `en` | *English* |
+| Bahasa Indonesia | `id` | *Bahasa Indonesia* |
+
+Cara mengganti: buka **Settings → Language**, pilih bahasa, dan halaman akan dimuat ulang
+otomatis. Pilihannya disimpan ke `settings.language`, sehingga berlaku untuk semua request
+berikutnya (halaman, pesan error API, dan log job).
+
+Cakupan penerjemahan:
+
+- Seluruh teks antarmuka: navigasi, judul halaman, tabel, formulir, tombol, badge status,
+  pesan kosong, serta deskripsi variabel konfigurasi MySQL.
+- Pesan engine (error, log job, event, judul job) dan teks waktu (`2 jam lalu`) serta
+  cron ramah-baca (`Jam 02:00` / `At 02:00`).
+- String JavaScript sisi klien: kamus diterjemahkan di server lalu disuntik sebagai
+  `window.CM_I18N`, sehingga toast dan dialog konfirmasi ikut berganti bahasa.
+
+Catatan:
+
+- Istilah teknis dipertahankan apa adanya: **primary**, **replica**, **Group Replication**,
+  **GTID**, **binlog**, **InnoDB**, **mysqldump**, **S3**, **SFTP**, dan sejenisnya.
+- Pemetaan status HTTP (`400` / `404` / `409`) memakai klasifikasi error terstruktur
+  (`i18n.Kind`), bukan pencocokan teks pesan, sehingga tetap benar di kedua bahasa.
+- Dokumentasi (README, CHANGELOG, TODO) ditulis dalam bahasa Indonesia; yang bersifat
+  multi-bahasa hanyalah antarmuka aplikasi.
 
 ## Keamanan
 

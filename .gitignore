@@ -1,6 +1,7 @@
 # build & run
 cluster-master
 /cluster-master
+.devwatch/
 *.exe
 *.test
 *.out

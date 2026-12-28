@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="ClusterMaster">
+  <defs>
+    <linearGradient id="cm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="55%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#0e7490"/>
+    </linearGradient>
+    <linearGradient id="cm-hub" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#d8faff"/>
+    </linearGradient>
+    <filter id="cm-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.6" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- kartu dasar -->
+  <rect width="64" height="64" rx="15" fill="url(#cm-bg)"/>
+  <rect x="0.5" y="0.5" width="63" height="63" rx="14.5" fill="none" stroke="#ffffff" stroke-opacity="0.22"/>
+
+  <!-- tautan node ke pusat -->
+  <g stroke="#053743" stroke-opacity="0.45" stroke-width="2.4" stroke-linecap="round">
+    <line x1="32" y1="32" x2="32" y2="13.5"/>
+    <line x1="32" y1="32" x2="48.2" y2="22.6"/>
+    <line x1="32" y1="32" x2="48.2" y2="41.4"/>
+    <line x1="32" y1="32" x2="32" y2="50.5"/>
+    <line x1="32" y1="32" x2="15.8" y2="41.4"/>
+    <line x1="32" y1="32" x2="15.8" y2="22.6"/>
+  </g>
+
+  <!-- node satelit -->
+  <g fill="#053743" fill-opacity="0.62">
+    <circle cx="32" cy="13.5" r="3.6"/>
+    <circle cx="48.2" cy="22.6" r="3.6"/>
+    <circle cx="48.2" cy="41.4" r="3.6"/>
+    <circle cx="32" cy="50.5" r="3.6"/>
+    <circle cx="15.8" cy="41.4" r="3.6"/>
+    <circle cx="15.8" cy="22.6" r="3.6"/>
+  </g>
+
+  <!-- hub primary -->
+  <g filter="url(#cm-glow)">
+    <circle cx="32" cy="32" r="12.4" fill="url(#cm-hub)"/>
+  </g>
+  <circle cx="32" cy="32" r="12.4" fill="none" stroke="#053743" stroke-opacity="0.5" stroke-width="2"/>
+
+  <!-- silinder MySQL di dalam hub -->
+  <g fill="none" stroke="#06566a" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="32" cy="28.1" rx="6.2" ry="2.5"/>
+    <path d="M25.8 28.1v10.2c0 1.38 2.78 2.5 6.2 2.5s6.2-1.12 6.2-2.5V28.1"/>
+    <path d="M25.8 33.3c0 1.38 2.78 2.5 6.2 2.5s6.2-1.12 6.2-2.5"/>
+  </g>
+</svg>

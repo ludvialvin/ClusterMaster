@@ -74,7 +74,7 @@ func init() {
 	})
 	register(ID, map[string]string{
 		"common.manage":               "Kelola",
-		"common.edit":                 "Edit",
+		"common.edit":                 "Ubah",
 		"backup.manual.title":         "Backup manual",
 		"backup.manual.hint":          "Dump dari primary (atau node online pertama) ke target penyimpanan.",
 		"backup.manual.target":        "Target penyimpanan",
@@ -82,7 +82,7 @@ func init() {
 		"backup.manual.run":           "Jalankan backup sekarang",
 		"backup.manual.create_target": "Buat target",
 		"backup.keep_last":            "simpan %d terakhir",
-		"backup.no_schedules":         "Belum ada jadwal. Buat jadwal di halaman Backups.",
+		"backup.no_schedules":         "Belum ada jadwal. Buat jadwal di halaman Cadangan.",
 		"backup.all_backups":          "Semua backup",
 		"backup.col.time":             "Waktu",
 		"backup.col.cluster":          "Cluster",

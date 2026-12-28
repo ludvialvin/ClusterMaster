@@ -110,8 +110,8 @@ func init() {
 		"js.action.start":        "Start",
 		"js.action.stop":         "Stop",
 		"js.action.restart":      "Restart",
-		"js.action.promote":      "Promote",
-		"js.action.rescan":       "Health check",
+		"js.action.promote":      "Promosikan",
+		"js.action.rescan":       "Periksa kesehatan",
 		// features.js
 		"js.save_changes":       "Simpan perubahan",
 		"js.save_n_changes":     "Simpan %d perubahan",
@@ -128,7 +128,7 @@ func init() {
 		"js.schedule_run":       "Backup dijadwalkan dijalankan",
 		"js.delete_schedule":    "Hapus jadwal backup ini?",
 		"js.schedule_deleted":   "Jadwal dihapus",
-		"js.edit_target":        "Edit target",
+		"js.edit_target":        "Ubah target",
 		"js.new_target":         "Target penyimpanan baru",
 		"js.target_purpose":     "Tujuan penyimpanan hasil dump MySQL.",
 		"js.target_name":        "Nama target",
@@ -139,7 +139,7 @@ func init() {
 		"js.create_target":      "Buat target",
 		"js.f.path":             "Path direktori",
 		"js.f.bucket":           "Bucket",
-		"js.f.prefix":           "Prefix (folder)",
+		"js.f.prefix":           "Prefiks (folder)",
 		"js.f.region":           "Region",
 		"js.f.endpoint":         "Endpoint (untuk MinIO/S3 kompatibel)",
 		"js.f.access_key":       "Access key",
@@ -198,8 +198,8 @@ func init() {
 		"js.action_label.start":   "Start",
 		"js.action_label.stop":    "Stop",
 		"js.action_label.restart": "Restart",
-		"js.action_label.promote": "Promote",
-		"js.action_label.rescan":  "Health check",
+		"js.action_label.promote": "Promosikan",
+		"js.action_label.rescan":  "Periksa kesehatan",
 	})
 }
 
@@ -220,7 +220,7 @@ func init() {
 		"js.unit.rows":            "baris",
 		"js.unit.rows_affected":   "baris terpengaruh",
 		"js.truncated":            "hasil dipotong",
-		"js.target_local":         "Local disk",
+		"js.target_local":         "Disk lokal",
 		"js.target_nfs":           "NAS / NFS",
 		"js.target_s3":            "S3 / Object storage",
 		"js.target_sftp":          "SFTP",

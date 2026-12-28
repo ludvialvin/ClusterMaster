@@ -9,6 +9,25 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- **Mode watch untuk pengembangan** — `make dev` (Tailwind watch + Go/template watch) atau
+  `make watch`, serta `go run ./tools/devwatch`. Watcher di `tools/devwatch/` memakai pustaka
+  standar (polling mtime, tanpa `air`/`entr`) dan otomatis build ulang + restart server saat
+  berkas `*.go`, `*.html`, `*.css`, `*.js`, atau `*.svg` berubah. Build yang gagal tidak
+  mematikan server lama; `Ctrl+C` menghentikan server anak dan melepas port tanpa proses
+  tertinggal. Biner watcher dibangun sekali lalu dipakai ulang (bukan `go run`) agar sinyal
+  `Ctrl+C` benar-benar sampai ke watcher, dan dilengkapi tes untuk logika pemindaian berkas.
+- **Multi-bahasa (English / Bahasa Indonesia)** — antarmuka tersedia dalam dua bahasa dengan
+  **Inggris sebagai bawaan**. Pilihan ada di **Settings → Language** dan disimpan ke
+  `settings.language` (`en` / `id`); nilai lain ditolak dengan HTTP 400. Yang diterjemahkan
+  mencakup navigasi, judul halaman, tabel, formulir, tombol, badge status, pesan kosong,
+  deskripsi variabel konfigurasi MySQL, pesan error/log/event dari engine, teks waktu relatif,
+  cron ramah-baca, serta string JavaScript lewat `window.CM_I18N`. Istilah teknis (primary,
+  replica, GTID, binlog, InnoDB, S3, SFTP) dipertahankan.
+- **Logo & favicon SVG baru** — `internal/ui/assets/logo.svg` (kartu gradien cyan dengan enam
+  node satelit mengelilingi hub primary berisi silinder MySQL) dipakai di sidebar (36 px) dan
+  hero dashboard (72 px); `internal/ui/assets/favicon.svg` adalah versi sederhana (tiga node)
+  agar tetap terbaca pada 16-32 px. Disajikan sebagai aset `/static/logo.svg` dan
+  `/static/favicon.svg` dengan tipe `image/svg+xml`.
 - **Tema tampilan (dark/light/system)** — pengaturan di **Settings → Tampilan** dengan tiga
   pilihan: **Ikuti sistem** (default, mengikuti `prefers-color-scheme`), **Gelap**, dan
   **Terang**.
@@ -61,6 +80,21 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Fixed
 
+- **Deadlock saat deploy** — `Engine.Lang()` membaca bahasa lewat `Settings()` yang mengambil
+  `e.mu`, padahal beberapa pemanggil (mis. `Deploy`, `Action`) sudah memegang lock tersebut.
+  Bahasa kini di-cache pada `atomic.Value` dan diperbarui di `New()` serta `UpdateSettings()`,
+  sehingga tidak ada lagi lock bersarang.
+- **Status HTTP salah setelah pesan diterjemahkan** — lapisan API menentukan `404` / `409`
+  dengan mencocokkan substring pesan berbahasa Indonesia, sehingga runtuh menjadi `400` ketika
+  pesan berganti bahasa. Kini dipakai klasifikasi error terstruktur (`i18n.Kind`) lewat
+  `errorStatus(err)`.
+- **Katalog JS tidak pernah terkompilasi** — file `internal/i18n/catalog_js.go` dianggap berkas
+  khusus `GOOS=js` oleh Go, sehingga seluruh kunci `js.*` (203 kunci) hilang tanpa error build;
+  di-rename menjadi `catalog_client.go`.
+- **Sisa teks Indonesia pada mode Inggris** — deskripsi 24 variabel konfigurasi MySQL, label
+  navigasi/judul halaman Indonesia yang masih berbahasa Inggris, serta deskripsi opsi bahasa
+  pada katalog Inggris sudah diperbaiki. Dijaga oleh tes `TestEnglishCatalogHasNoIndonesian`
+  dan `TestIndonesianCatalogIsTranslated`.
 - `LIMIT` pada query sandbox kini benar-benar membatasi hasil (sebelumnya diabaikan) dan
   `truncated` hanya bernilai benar bila masih ada baris tersisa.
 - Nama file backup `.gz` kini benar-benar terkompresi gzip dan ukuran yang dicatat sesuai file.

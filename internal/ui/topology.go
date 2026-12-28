@@ -103,7 +103,7 @@ func BuildClusterViewLang(lang string, c *model.Cluster, jobs []*model.Job, even
 	v.LastCPU = last.CPU
 	c.LastQPS = last.QPS
 	c.LastConn = last.Conn
-	v.TopologySVG = template.HTML(RenderTopology(c))
+	v.TopologySVG = template.HTML(RenderTopologyLang(lang, c))
 	v.CanPromote = c.IsReplication() || c.IsSinglePrimary()
 	if c.IsGroupReplication() {
 		total := c.TotalCount()
@@ -142,11 +142,14 @@ func statusDot(nd *model.Node) string {
 	return "var(--cm-topo-offline)"
 }
 
-// RenderTopology membuat SVG topologi cluster.
-func RenderTopology(c *model.Cluster) string {
+// RenderTopology membuat SVG topologi cluster pada bahasa default.
+func RenderTopology(c *model.Cluster) string { return RenderTopologyLang(i18n.Default, c) }
+
+// RenderTopologyLang membuat SVG topologi cluster dengan teks berbahasa lang.
+func RenderTopologyLang(lang string, c *model.Cluster) string {
 	switch {
 	case len(c.Nodes) == 0:
-		return `<div class="py-12 text-center text-xs text-slate-500">Tidak ada node.</div>`
+		return `<div class="py-12 text-center text-xs text-slate-500">` + i18n.T(lang, "cluster.no_nodes") + `</div>`
 	case c.IsGroupReplication():
 		return renderGroupTopology(c)
 	default:

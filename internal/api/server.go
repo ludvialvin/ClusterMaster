@@ -43,6 +43,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /static/app.js", s.serveAsset("app.js", "application/javascript; charset=utf-8"))
 	s.mux.HandleFunc("GET /static/features.js", s.serveAsset("features.js", "application/javascript; charset=utf-8"))
 	s.mux.HandleFunc("GET /static/theme.js", s.serveAsset("theme.js", "application/javascript; charset=utf-8"))
+	s.mux.HandleFunc("GET /static/logo.svg", s.serveAsset("logo.svg", "image/svg+xml"))
+	s.mux.HandleFunc("GET /static/favicon.svg", s.serveAsset("favicon.svg", "image/svg+xml"))
 
 	// pages
 	s.mux.HandleFunc("GET /{$}", s.pageDashboard)

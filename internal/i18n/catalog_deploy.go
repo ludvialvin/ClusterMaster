@@ -47,11 +47,11 @@ func init() {
 	register(ID, map[string]string{
 		"deploy.type.title":                    "Tipe cluster",
 		"deploy.type.hint":                     "Pilih mekanisme replikasi MySQL yang ingin digunakan.",
-		"deploy.type.classic":                  "classic",
+		"deploy.type.classic":                  "klasik",
 		"deploy.type.repl_desc_a":              "Satu",
 		"deploy.type.repl_desc_b":              "menerima tulis, satu atau lebih",
 		"deploy.type.repl_desc_c":              "menarik data lewat binlog (GTID). Cocok untuk read-scaling & backup.",
-		"deploy.type.quorum":                   "quorum",
+		"deploy.type.quorum":                   "kuorum",
 		"deploy.type.gr_desc":                  "Anggota membentuk group dengan konsensus (Paxos), butuh minimal 3 node untuk quorum. Mendukung failover otomatis.",
 		"deploy.topology.title":                "Topologi",
 		"deploy.topology.async_desc":           "Primary tidak menunggu replica (throughput tinggi).",

@@ -18,19 +18,20 @@ func init() {
 		"page.backups.sub":     "Storage targets, schedules, and history",
 	})
 	register(ID, map[string]string{
-		"page.dashboard.title": "Dashboard",
+		"page.dashboard.title": "Dasbor",
 		"page.dashboard.sub":   "Ringkasan seluruh cluster MySQL",
-		"page.clusters.title":  "Clusters",
+		"page.clusters.title":  "Cluster",
 		"page.clusters.sub":    "Semua cluster yang dikelola",
-		"page.deploy.title":    "Deploy Cluster",
-		"page.deploy.sub":      "Buat cluster MySQL baru",
-		"page.jobs.title":      "Jobs & Log",
-		"page.jobs.sub":        "Riwayat operasi dan streaming log",
-		"page.settings.title":  "Settings",
-		"page.settings.sub":    "Pengaturan default engine",
-		"page.backup.title":    "Backup",
-		"page.backups.title":   "Backups",
-		"page.backups.sub":     "Target penyimpanan, jadwal, dan riwayat",
+		"page.deploy.title":    "Deploy Klaster",
+
+		"page.deploy.sub":     "Buat cluster MySQL baru",
+		"page.jobs.title":     "Job & Log",
+		"page.jobs.sub":       "Riwayat operasi dan streaming log",
+		"page.settings.title": "Pengaturan",
+		"page.settings.sub":   "Pengaturan default engine",
+		"page.backup.title":   "Backup",
+		"page.backups.title":  "Cadangan",
+		"page.backups.sub":    "Target penyimpanan, jadwal, dan riwayat",
 	})
 }
 
@@ -51,16 +52,17 @@ func init() {
 		"status.control_plane_active": "Control plane active",
 	})
 	register(ID, map[string]string{
-		"app.tagline":                 "Kontrol cluster MySQL",
-		"footer.tagline":              "control plane cluster MySQL",
-		"footer.connecting":           "menghubungkan…",
-		"nav.navigation":              "Navigasi",
-		"nav.system":                  "Sistem",
-		"nav.dashboard":               "Dashboard",
-		"nav.clusters":                "Clusters",
-		"nav.deploy":                  "Deploy Cluster",
-		"nav.jobs":                    "Jobs & Log",
-		"nav.settings":                "Settings",
+		"app.tagline":       "Kontrol cluster MySQL",
+		"footer.tagline":    "control plane cluster MySQL",
+		"footer.connecting": "menghubungkan…",
+		"nav.navigation":    "Navigasi",
+		"nav.system":        "Sistem",
+		"nav.dashboard":     "Dasbor",
+		"nav.clusters":      "Cluster",
+		"nav.deploy":        "Deploy Klaster",
+
+		"nav.jobs":                    "Job & Log",
+		"nav.settings":                "Pengaturan",
 		"nav.menu":                    "Menu",
 		"label.engine_mode":           "Mode engine",
 		"status.control_plane_active": "Control plane aktif",
@@ -88,7 +90,7 @@ func init() {
 		"settings.about.sandbox":    "simulates MySQL without a real server, ideal for trying deploy, failover, and monitoring flows.",
 		"settings.about.ssh":        "runs MySQL commands over SSH to the target host (requires a user with sudo NOPASSWD and systemd).",
 		"lang.en.hint":              "Interface in English (default)",
-		"lang.id.hint":              "Antarmuka dalam Bahasa Indonesia",
+		"lang.id.hint":              "Interface in Indonesian",
 	})
 	register(ID, map[string]string{
 		"settings.appearance.title": "Tampilan",
@@ -100,16 +102,16 @@ func init() {
 		"settings.version.label":    "Versi MySQL default",
 		"settings.ssh.title":        "Kredensial SSH default",
 		"settings.ssh.hint":         "Dipakai untuk cluster mode SSH bila kolom SSH di form deploy dikosongkan.",
-		"settings.ssh.user":         "User",
+		"settings.ssh.user":         "User SSH",
 		"settings.ssh.port":         "Port",
-		"settings.ssh.password":     "Password",
+		"settings.ssh.password":     "Password SSH",
 		"settings.ssh.key_path":     "Path private key",
 		"settings.save":             "Simpan pengaturan",
 		"settings.saved":            "Pengaturan disimpan",
 		"settings.about.title":      "Tentang mode engine",
 		"settings.about.sandbox":    "menyimulasikan MySQL tanpa server nyata, cocok untuk mencoba alur deploy, failover, dan monitoring.",
 		"settings.about.ssh":        "menjalankan perintah MySQL melalui SSH ke host target (perlu user dengan sudo NOPASSWD dan systemd).",
-		"lang.en.hint":              "Interface in English (default)",
+		"lang.en.hint":              "Antarmuka dalam bahasa Inggris (bawaan)",
 		"lang.id.hint":              "Antarmuka dalam Bahasa Indonesia",
 	})
 }

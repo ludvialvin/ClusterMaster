@@ -12,7 +12,7 @@ func init() {
 	register(ID, map[string]string{
 		"common.detail":        "Detail",
 		"clusters.count":       "%d cluster",
-		"clusters.healthy":     "%d healthy",
+		"clusters.healthy":     "%d sehat",
 		"clusters.empty.title": "Belum ada cluster",
 		"clusters.empty.body":  "Buat cluster MySQL pertama Anda — pilih replication atau group replication.",
 	})

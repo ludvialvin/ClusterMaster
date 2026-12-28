@@ -18,6 +18,12 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
 - [x] Restore backup (local/NFS)
 - [x] Riwayat backup & halaman manajemen target
 - [x] **Tema gelap/terang/ikuti sistem** dengan default mengikuti sistem
+- [x] **Multi-bahasa English / Bahasa Indonesia** (default English) — katalog i18n di
+  `internal/i18n/`, pilihan di **Settings → Language**, tersimpan di `settings.language`
+- [x] **Logo & favicon SVG baru** — `/static/logo.svg` (sidebar + hero dashboard) dan
+  `/static/favicon.svg` untuk 16-32 px
+- [x] **Mode watch pengembangan** — `make dev` / `make watch` / `tools/devwatch` untuk
+  build ulang + restart otomatis tanpa dependensi tambahan
 
 ---
 
@@ -56,8 +62,9 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
       degraded/offline/failover serta saat backup gagal.
 - [ ] **Grafik metrik historis lebih panjang** — retensi lebih dari 90 titik, agregasi downsampling.
 - [x] ~~Dark/light theme toggle~~ — selesai: tema system/dark/light dengan auto-save.
-- [ ] **Tema per pengguna** — saat autentikasi tersedia, simpan preferensi tema per akun
-      (saat ini tersimpan global di `settings.theme`).
+- [ ] **Tema & bahasa per pengguna** — saat autentikasi tersedia, simpan preferensi tema dan
+      bahasa per akun (saat ini keduanya tersimpan global di `settings.theme` dan
+      `settings.language`).
 - [ ] **Halaman koneksi** — info endpoint cluster, user, dan perintah koneksi siap pakai.
 - [ ] **Indikator kredensial tersimpan** — jangan tampilkan password/secret di HTML; tampilkan
       status "tersimpan" dan hanya kirim nilai baru bila diubah (Settings & target backup).

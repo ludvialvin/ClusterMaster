@@ -141,3 +141,77 @@ func TestCurrentLanguage(t *testing.T) {
 		t.Fatalf("nilai tak dikenal harus jadi default, dapat %q", got)
 	}
 }
+
+// TestEnglishCatalogHasNoIndonesian memastikan katalog bahasa Inggris tidak
+// memuat kata bahasa Indonesia. Bahasa Inggris adalah bahasa bawaan, sehingga
+// sisa teks Indonesia akan langsung terlihat pengguna.
+func TestEnglishCatalogHasNoIndonesian(t *testing.T) {
+	// Kata fungsi yang sangat khas bahasa Indonesia.
+	kata := map[string]bool{}
+	for _, w := range strings.Fields(`yang dengan untuk adalah tidak belum sudah dari pada dalam akan dapat bisa harus atau dan ini itu ke di oleh agar bila jika saat ketika antara semua setiap lebih kurang paling hanya juga masih telah sedang perlu dipakai dihapus diubah dibuat memuat menampilkan pilih simpan hapus jalankan jadwal riwayat catatan kelola ukuran waktu koneksi tampilan pengaturan bahasa serta namun tetapi karena sehingga sedangkan terhadap melalui secara bagi tanpa merupakan digunakan ditampilkan dijalankan disimpan berhasil gagal kami mereka nya lah kah`) {
+		kata[w] = true
+	}
+
+	// Nama bahasa Indonesia boleh muncul pada pesan pilihan bahasa.
+	abaikan := map[string]bool{
+		"err.language_unsupported": true,
+		"lang.id.hint":             true,
+	}
+
+	for key, val := range Export(EN, "") {
+		if abaikan[key] {
+			continue
+		}
+		fields := strings.FieldsFunc(strings.ToLower(val), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z')
+		})
+		for _, f := range fields {
+			if kata[f] {
+				t.Errorf("kunci %q masih memuat kata Indonesia %q: %s", key, f, val)
+				break
+			}
+		}
+	}
+}
+
+// TestIndonesianCatalogIsTranslated memastikan label antarmuka pada katalog
+// Indonesia tidak dibiarkan sama persis dengan bahasa Inggris. Istilah teknis
+// (MySQL, InnoDB, GTID, S3, SFTP, dll.) memang sengaja tidak diterjemahkan,
+// sehingga hanya prefiks label umum yang diperiksa.
+func TestIndonesianCatalogIsTranslated(t *testing.T) {
+	// Prefiks kunci yang isinya teks antarmuka, bukan istilah teknis.
+	prefix := []string{"nav.", "page.", "action.", "verb.", "common.", "settings.", "query.", "severity."}
+
+	en := Export(EN, "")
+	id := Export(ID, "")
+
+	// Nilai yang boleh identik karena berupa istilah teknis atau singkatan.
+	bolehSama := map[string]bool{
+		"common.detail":              true, // "Detail" sama di kedua bahasa
+		"query.title":                true, // istilah konsol
+		"severity.info":              true,
+		"severity.error":             true,
+		"settings.ssh.port":          true,
+		"action.deploy":              true, // istilah teknis yang lazim dipakai apa adanya
+		"common.backup":              true,
+		"page.backup.title":          true,
+		"nav.menu":                   true, // kata serapan
+		"query.preset.select_orders": true, // potongan SQL, tidak diterjemahkan
+	}
+
+	for key, enVal := range en {
+		cocok := false
+		for _, p := range prefix {
+			if strings.HasPrefix(key, p) {
+				cocok = true
+				break
+			}
+		}
+		if !cocok || bolehSama[key] {
+			continue
+		}
+		if idVal, ok := id[key]; ok && idVal == enVal && len(enVal) > 3 {
+			t.Errorf("kunci %q belum diterjemahkan ke bahasa Indonesia: %q", key, enVal)
+		}
+	}
+}

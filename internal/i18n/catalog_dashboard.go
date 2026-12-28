@@ -31,7 +31,7 @@ func init() {
 		"dashboard.start_badge":            "Mulai",
 		"dashboard.hero.title":             "Kelola cluster MySQL dari satu control plane",
 		"dashboard.hero.body_a":            "Deploy cluster",
-		"dashboard.hero.replication":       "MySQL Replication",
+		"dashboard.hero.replication":       "Replikasi MySQL",
 		"dashboard.hero.body_b":            "atau",
 		"dashboard.hero.group_replication": "Group Replication",
 		"dashboard.hero.body_c":            "(single-primary / multi-primary), pantau replikasi, dan kendalikan node primary maupun replica langsung dari dashboard.",

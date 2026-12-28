@@ -15,15 +15,13 @@ func init() {
 		"lang.settings.title":  "Bahasa",
 		"lang.settings.hint":   "Bahasa antarmuka untuk seluruh aplikasi.",
 		"lang.save":            "Bahasa disimpan",
-
 		// ---------------------------------------------------------- tipe & topologi
-		"type.replication":        "Replication",
+		"type.replication":        "Replikasi",
 		"type.group_replication":  "Group Replication",
-		"topology.async":          "Async Primary–Replica",
-		"topology.semi_sync":      "Semi-Sync Primary–Replica",
+		"topology.async":          "Primary-Replica Asinkron",
+		"topology.semi_sync":      "Primary-Replica Semi-Sinkron",
 		"topology.single_primary": "Single-Primary",
 		"topology.multi_primary":  "Multi-Primary",
-
 		// ---------------------------------------------------------- status
 		"status.healthy":              "Sehat",
 		"status.degraded":             "Menurun",
@@ -36,7 +34,6 @@ func init() {
 		"status.success":              "Berhasil",
 		"status.reason.nodes_offline": "%d dari %d node offline",
 		"status.reason.repl_lag":      "lag replikasi %.0f detik",
-
 		// ---------------------------------------------------------- mode & severity
 		"mode.sandbox":     "Sandbox (simulasi)",
 		"mode.ssh":         "SSH (server nyata)",
@@ -44,32 +41,36 @@ func init() {
 		"severity.success": "Berhasil",
 		"severity.warning": "Peringatan",
 		"severity.error":   "Error",
-
 		// ---------------------------------------------------------- aksi
-		"action.deploy":   "Deploy",
-		"action.start":    "Start Node",
-		"action.stop":     "Stop Node",
-		"action.restart":  "Restart Node",
-		"action.promote":  "Promote / Switchover",
-		"action.rescan":   "Health Check",
-		"action.add_node": "Tambah Node",
-		"verb.start":      "Start node",
-		"verb.stop":       "Stop node",
-		"verb.restart":    "Restart node",
-		"verb.promote":    "Promote node",
+		"action.deploy": "Deploy",
+		"action.start":  "Mulai Node",
 
+		"action.stop": "Hentikan Node",
+
+		"action.restart": "Mulai Ulang Node",
+
+		"action.promote": "Promosikan",
+		"action.rescan":  "Periksa Kesehatan",
+
+		"action.add_node": "Tambah Node",
+		"verb.start":      "Mulai node",
+
+		"verb.stop": "Hentikan node",
+
+		"verb.restart": "Mulai ulang node",
+
+		"verb.promote": "Promosikan node",
 		// ---------------------------------------------------------- target & kategori
-		"target.local":    "Local disk",
+		"target.local":    "Disk lokal",
 		"target.nfs":      "NAS / NFS",
 		"target.s3":       "S3 / Object storage",
 		"target.sftp":     "SFTP",
-		"cat.replication": "Replication",
+		"cat.replication": "Replikasi",
 		"cat.binlog":      "Binary Log",
 		"cat.innodb":      "InnoDB",
 		"cat.connection":  "Koneksi",
 		"cat.security":    "Keamanan",
 		"cat.performance": "Performansi",
-
 		// ---------------------------------------------------------- cron
 		"cron.every_n":          "tiap %s %s",
 		"cron.at_time":          "Jam %s:%s",
@@ -87,7 +88,6 @@ func init() {
 		"weekday.5":             "Jumat",
 		"weekday.6":             "Sabtu",
 		"schedule.default_name": "Backup %s",
-
 		// ---------------------------------------------------------- error umum
 		"err.action_unknown":               "aksi tidak dikenal: %s",
 		"err.already_primary":              "node ini sudah menjadi primary",
@@ -127,11 +127,11 @@ func init() {
 		"err.deploy_failed":                "deployment gagal: %w",
 		"err.download_dump_failed":         "unduh dump gagal: %w: %s",
 		"err.gr_needs_three_nodes":         "group replication membutuhkan minimal 3 node",
-		"err.group_bootstrap":              "bootstrap group: %w",
+		"err.group_bootstrap":              "bootstrap grup: %w",
 		"err.group_bootstrap_failed":       "bootstrap group replication gagal: %w",
 		"err.group_config_failed":          "konfigurasi group replication gagal: %w (%s)",
-		"err.group_configure_node":         "configure group node %s: %w",
-		"err.group_join_node":              "join group node %s: %w",
+		"err.group_configure_node":         "konfigurasi node grup %s: %w",
+		"err.group_join_node":              "gabung node grup %s: %w",
 		"err.host_required_ssh":            "host node wajib diisi untuk mode SSH",
 		"err.host_taken":                   "host %s:%d sudah dipakai node %s",
 		"err.install_mysql_failed":         "install mysql-server gagal: %w: %s",
@@ -165,7 +165,7 @@ func init() {
 		"err.nodes_min":                    "minimal 1 node",
 		"err.open_dump":                    "membuka file dump: %w",
 		"err.parse_private_key":            "parse private key: %w",
-		"err.prepare_primary":              "prepare primary: %w",
+		"err.prepare_primary":              "siapkan primary: %w",
 		"err.promote_not_supported":        "promote hanya untuk topology replication atau group replication single-primary",
 		"err.read_dump":                    "file dump tidak dapat dibaca: %w",
 		"err.read_private_key":             "membaca private key: %w",
@@ -234,7 +234,6 @@ func init() {
 		"err.upload_dump_failed":           "unggah dump gagal: %w: %s",
 		"err.version_unsupported":          "versi MySQL tidak didukung (pilih %s)",
 		"err.write_config_failed":          "menulis konfigurasi gagal: %w: %s",
-
 		// ---------------------------------------------------------- event
 		"event.action.failed":           "Aksi gagal: %s",
 		"event.backup.done":             "Backup %s selesai (%s) → %s",
@@ -253,7 +252,6 @@ func init() {
 		"event.repl.primary_set":        "Primary cluster: %s",
 		"event.repl.started":            "Replikasi dimulai untuk node %s",
 		"event.restore.done":            "Restore %s selesai pada %s",
-
 		// ---------------------------------------------------------- job titles
 		"job.title.add_node":         "Tambah node %s",
 		"job.title.backup":           "Backup cluster %s ke %s",
@@ -263,7 +261,6 @@ func init() {
 		"job.title.rescan":           "Health check cluster",
 		"job.title.restore":          "Restore %s ke %s",
 		"job.title.scheduled_backup": "Backup terjadwal %s → %s",
-
 		// ---------------------------------------------------------- log
 		"log.addnode.connect":       "Menghubungkan %s ke primary %s ...",
 		"log.addnode.deploy":        "Deploy node baru %s di %s:%d ...",
