@@ -1,0 +1,17 @@
+# build & run
+cluster-master
+/cluster-master
+*.exe
+*.test
+*.out
+
+# state runtime
+data/state.json
+
+# node / tailwind
+web/node_modules/
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/

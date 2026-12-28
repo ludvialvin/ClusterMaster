@@ -1,0 +1,661 @@
+// Package engine berisi inti ClusterMaster: state, job runner, provisioner, dan hub SSE.
+package engine
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/clustermaster/clustermaster/internal/i18n"
+	"github.com/clustermaster/clustermaster/internal/model"
+	"github.com/clustermaster/clustermaster/internal/store"
+)
+
+const (
+	maxEvents  = 300
+	maxJobLogs = 2000
+	maxHistory = 90
+	jobTimeout = 20 * time.Minute
+)
+
+// SSEEvent adalah sebuah event yang dikirim ke klien melalui Server-Sent Events.
+type SSEEvent struct {
+	Type string `json:"type"`
+	Data any    `json:"data"`
+}
+
+// Hub adalah pub/sub sederhana untuk SSE.
+type Hub struct {
+	mu   sync.Mutex
+	subs map[chan []byte]struct{}
+}
+
+// NewHub membuat Hub baru.
+func NewHub() *Hub { return &Hub{subs: map[chan []byte]struct{}{}} }
+
+// Subscribe mendaftarkan subscriber baru.
+func (h *Hub) Subscribe() chan []byte {
+	ch := make(chan []byte, 256)
+	h.mu.Lock()
+	h.subs[ch] = struct{}{}
+	h.mu.Unlock()
+	return ch
+}
+
+// Unsubscribe menghapus subscriber dan menutup channel-nya.
+func (h *Hub) Unsubscribe(ch chan []byte) {
+	h.mu.Lock()
+	if _, ok := h.subs[ch]; ok {
+		delete(h.subs, ch)
+		close(ch)
+	}
+	h.mu.Unlock()
+}
+
+// Broadcast mengirim payload JSON ke semua subscriber (non-blocking).
+func (h *Hub) Broadcast(v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	for ch := range h.subs {
+		select {
+		case ch <- raw:
+		default:
+		}
+	}
+	h.mu.Unlock()
+}
+
+// Engine memegang state aplikasi dan menjalankan operasi cluster.
+type Engine struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu      sync.Mutex
+	st      *model.State
+	store   *store.Store
+	hub     *Hub
+	sandbox *SandboxProvisioner
+	provs   map[string]Provisioner
+
+	// lang menyimpan bahasa antarmuka aktif secara atomik agar dapat dibaca
+	// tanpa mengambil e.mu (banyak pemanggil sudah memegang lock tersebut).
+	lang atomic.Value
+}
+
+// New membuat Engine dari state yang sudah dimuat.
+func New(st *model.State, storer *store.Store) *Engine {
+	ctx, cancel := context.WithCancel(context.Background())
+	normalizeState(st)
+	sbx := NewSandboxProvisioner()
+	e := &Engine{
+		ctx:     ctx,
+		cancel:  cancel,
+		st:      st,
+		store:   storer,
+		hub:     NewHub(),
+		sandbox: sbx,
+		provs: map[string]Provisioner{
+			model.ModeSandbox: sbx,
+			model.ModeSSH:     NewSSHProvisioner(),
+		},
+	}
+	e.reconcile()
+	e.lang.Store(i18n.Normalize(st.Settings.Language))
+	i18n.SetCurrent(st.Settings.Language)
+	return e
+}
+
+func normalizeState(st *model.State) {
+	if st.SchemaVersion == 0 {
+		st.SchemaVersion = 1
+	}
+	if st.Settings.Mode == "" {
+		st.Settings.Mode = model.ModeSandbox
+	}
+	if st.Settings.DefaultVersion == "" {
+		st.Settings.DefaultVersion = "8.4"
+	}
+	st.Settings.Theme = model.NormalizeTheme(st.Settings.Theme)
+	st.Settings.Language = i18n.Normalize(st.Settings.Language)
+	if st.Clusters == nil {
+		st.Clusters = []*model.Cluster{}
+	}
+	if st.Jobs == nil {
+		st.Jobs = []*model.Job{}
+	}
+	if st.Events == nil {
+		st.Events = []*model.Event{}
+	}
+	if st.Targets == nil {
+		st.Targets = []*model.BackupTarget{}
+	}
+	if st.Schedules == nil {
+		st.Schedules = []*model.BackupSchedule{}
+	}
+	if st.Backups == nil {
+		st.Backups = []*model.Backup{}
+	}
+}
+
+// reconcile menandai job/cluster yang masih "running/deploying" saat server mati
+// sebagai gagal/terputus.
+func (e *Engine) reconcile() {
+	now := time.Now()
+	changed := false
+	for _, j := range e.st.Jobs {
+		if j.Status == model.JobRunning {
+			j.Status = model.JobFailed
+			j.Error = "terputus karena server dimulai ulang"
+			j.FinishedAt = &now
+			j.Logs = append(j.Logs, model.LogEntry{Seq: len(j.Logs), Time: now, Level: "error", Message: j.Error})
+			changed = true
+		}
+	}
+	for _, c := range e.st.Clusters {
+		if c.Status == model.StatusDeploying {
+			c.Status = model.StatusFailed
+			c.StatusReason = "deployment terputus karena server dimulai ulang"
+			c.UpdatedAt = now
+			changed = true
+		}
+		for _, nd := range c.Nodes {
+			if nd.Status == model.NodeDeploying || nd.Status == model.NodeRecovering {
+				nd.Status = model.NodeOffline
+				changed = true
+			}
+		}
+	}
+	if changed {
+		e.saveLocked()
+	}
+}
+
+// Start menjalankan loop monitor metrik.
+func (e *Engine) Start() {
+	e.wg.Add(1)
+	go e.monitorLoop()
+	e.startScheduler()
+}
+
+// Close menghentikan semua goroutine latar.
+func (e *Engine) Close() {
+	e.cancel()
+	e.wg.Wait()
+}
+
+// Hub mengembalikan hub SSE.
+func (e *Engine) Hub() *Hub { return e.hub }
+
+// Context mengembalikan context aplikasi.
+func (e *Engine) Context() context.Context { return e.ctx }
+
+// WaitGroup mengembalikan waitgroup job.
+func (e *Engine) WaitGroup() *sync.WaitGroup { return &e.wg }
+
+// Save memaksa penyimpanan state (berguna untuk tes).
+func (e *Engine) Save() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.store.Save(e.st)
+}
+
+func (e *Engine) saveLocked() {
+	if e.store == nil {
+		return
+	}
+	if err := e.store.Save(e.st); err != nil {
+		log.Printf("cluster-master: gagal menyimpan state: %v", err)
+	}
+}
+
+// broadcast mengirim SSE event.
+func (e *Engine) broadcast(typ string, data any) {
+	e.hub.Broadcast(SSEEvent{Type: typ, Data: data})
+}
+
+// ---------------------------------------------------------------- ID helpers
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%x", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+func newID(prefix string) string { return prefix + "-" + randHex(4) }
+
+// randomUUID membuat UUID v4 sederhana untuk group_replication_group_name.
+func randomUUID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// randomPassword membuat password acak yang aman untuk SQL.
+func randomPassword(n int) string {
+	const chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = chars[int(b[i])%len(chars)]
+	}
+	return string(b)
+}
+
+// ---------------------------------------------------------------- cloning
+
+func cloneJSON[T any](v T) T {
+	var out T
+	b, err := json.Marshal(v)
+	if err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out
+}
+
+// Snapshot mengembalikan salinan state yang aman dibaca di luar lock.
+func (e *Engine) Snapshot() *model.State {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneJSON(e.st)
+}
+
+// Settings mengembalikan salinan settings.
+func (e *Engine) Settings() model.Settings {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.st.Settings
+}
+
+// Lang mengembalikan bahasa aktif untuk pesan yang dihasilkan engine (log job,
+// event, dan error). Nilainya dibaca dari cache atomik sehingga aman dipanggil
+// sambil memegang e.mu.
+func (e *Engine) Lang() string {
+	if v, ok := e.lang.Load().(string); ok && v != "" {
+		return v
+	}
+	return i18n.Default
+}
+
+// setLang menyimpan bahasa aktif ke cache atomik. Harus dipanggil setiap kali
+// settings.language berubah.
+func (e *Engine) setLang(lang string) {
+	norm := i18n.Normalize(lang)
+	e.lang.Store(norm)
+	i18n.SetCurrent(norm)
+}
+
+// tr menerjemahkan key ke bahasa aktif engine.
+func (e *Engine) tr(key string, args ...any) string { return i18n.T(e.Lang(), key, args...) }
+
+// trl menerjemahkan key ke bahasa tertentu (untuk data yang dihasilkan
+// bersamaan tanpa membaca settings berulang kali).
+func trl(lang, key string, args ...any) string { return i18n.T(lang, key, args...) }
+
+// render menerjemahkan key sebagai kunci i18n pada bahasa aktif, lalu
+// memformatnya dengan args. Bila key bukan kunci yang terdaftar (mis. pesan
+// error dari pustaka luar), teks aslinya dipakai apa adanya.
+func (e *Engine) render(key string, args ...any) string {
+	lang := e.Lang()
+	return renderLang(lang, key, args...)
+}
+
+// renderLang seperti render, tetapi memakai bahasa yang diberikan agar
+// pemanggil tidak perlu membaca settings berulang kali sambil memegang lock.
+func renderLang(lang, key string, args ...any) string {
+	translated, ok := i18n.Lookup(lang, key)
+	if !ok {
+		return key
+	}
+	if len(args) == 0 {
+		return translated
+	}
+	return i18n.Format(translated, args...)
+}
+
+// errT membuat error yang sudah diterjemahkan ke bahasa aktif.
+func (e *Engine) errT(key string, args ...any) error { return i18n.Error(e.Lang(), key, args...) }
+
+// errfT adalah alias errT agar pemanggilan tetap terbaca jelas.
+func (e *Engine) errfT(key string, args ...any) error { return e.errT(key, args...) }
+
+// wrapErr membungkus error dengan kunci pesan yang diterjemahkan ke bahasa
+// aktif. Argumen error tetap dapat diakses lewat errors.Is/As.
+func (e *Engine) wrapErr(key string, args ...any) error { return e.errT(key, args...) }
+
+// wrapErr membungkus error memakai kunci yang diterjemahkan ke bahasa default
+// (untuk fungsi tanpa akses ke Engine).
+func wrapErr(key string, args ...any) error { return i18n.Error(i18n.Current(), key, args...) }
+
+// msg menerjemahkan kunci pesan ke bahasa default. Dipakai pada fungsi yang
+// tidak memiliki akses ke Engine (mis. validasi input murni).
+func msg(key string, args ...any) string { return i18n.T(i18n.Current(), key, args...) }
+
+// UpdateSettings menyimpan settings baru.
+func (e *Engine) UpdateSettings(fn func(s *model.Settings)) error {
+	e.mu.Lock()
+	fn(&e.st.Settings)
+	normalizeState(e.st)
+	lang := e.st.Settings.Language
+	e.saveLocked()
+	e.mu.Unlock()
+	e.setLang(lang)
+	return nil
+}
+
+// ListClusters mengembalikan semua cluster (salinan).
+func (e *Engine) ListClusters() []*model.Cluster {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]*model.Cluster, 0, len(e.st.Clusters))
+	for _, c := range e.st.Clusters {
+		out = append(out, cloneJSON(c))
+	}
+	return out
+}
+
+// GetCluster mengembalikan satu cluster (salinan) atau nil.
+func (e *Engine) GetCluster(id string) *model.Cluster {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.findClusterLocked(id)
+	if c == nil {
+		return nil
+	}
+	return cloneJSON(c)
+}
+
+// ListJobs mengembalikan job terbaru lebih dulu (tanpa log untuk job lama? log tetap disertakan).
+func (e *Engine) ListJobs(limit int) []*model.Job {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := len(e.st.Jobs)
+	if limit <= 0 || limit > n {
+		limit = n
+	}
+	out := make([]*model.Job, 0, limit)
+	for i := n - 1; i >= 0 && len(out) < limit; i-- {
+		j := cloneJSON(e.st.Jobs[i])
+		out = append(out, j)
+	}
+	return out
+}
+
+// ListJobsByCluster mengembalikan job untuk cluster tertentu, terbaru dulu.
+func (e *Engine) ListJobsByCluster(clusterID string, limit int) []*model.Job {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []*model.Job
+	for i := len(e.st.Jobs) - 1; i >= 0; i-- {
+		j := e.st.Jobs[i]
+		if j.ClusterID != clusterID {
+			continue
+		}
+		out = append(out, cloneJSON(j))
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// GetJob mengembalikan job (salinan) atau nil.
+func (e *Engine) GetJob(id string) *model.Job {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	j := e.findJobLocked(id)
+	if j == nil {
+		return nil
+	}
+	return cloneJSON(j)
+}
+
+// ListEvents mengembalikan event terbaru lebih dulu.
+func (e *Engine) ListEvents(limit int) []*model.Event {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := len(e.st.Events)
+	if limit <= 0 || limit > n {
+		limit = n
+	}
+	out := make([]*model.Event, 0, limit)
+	for i := n - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, cloneJSON(e.st.Events[i]))
+	}
+	return out
+}
+
+// ListEventsByCluster mengembalikan event untuk cluster tertentu.
+func (e *Engine) ListEventsByCluster(clusterID string, limit int) []*model.Event {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []*model.Event
+	for i := len(e.st.Events) - 1; i >= 0; i-- {
+		ev := e.st.Events[i]
+		if ev.ClusterID != clusterID {
+			continue
+		}
+		out = append(out, cloneJSON(ev))
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- lookups (locked)
+
+func (e *Engine) findClusterLocked(id string) *model.Cluster {
+	for _, c := range e.st.Clusters {
+		if c.ID == id {
+			return c
+		}
+	}
+	return nil
+}
+
+func (e *Engine) findClusterByNameLocked(name string) *model.Cluster {
+	for _, c := range e.st.Clusters {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func (e *Engine) findNodeLocked(c *model.Cluster, nodeID string) (*model.Node, int) {
+	for i, nd := range c.Nodes {
+		if nd.ID == nodeID {
+			return nd, i
+		}
+	}
+	return nil, -1
+}
+
+func (e *Engine) findJobLocked(id string) *model.Job {
+	for _, j := range e.st.Jobs {
+		if j.ID == id {
+			return j
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- events
+
+// eventLocked menambahkan event ke state (harus dipanggil sambil memegang lock).
+func (e *Engine) eventLocked(cluster *model.Cluster, node *model.Node, severity, message string) *model.Event {
+	message = e.render(message)
+	ev := &model.Event{
+		ID:       newID("ev"),
+		Time:     time.Now(),
+		Severity: severity,
+		Message:  message,
+	}
+	if cluster != nil {
+		ev.ClusterID = cluster.ID
+		ev.ClusterName = cluster.Name
+	}
+	if node != nil {
+		ev.NodeID = node.ID
+		ev.NodeName = node.Name
+	}
+	e.st.Events = append(e.st.Events, ev)
+	if len(e.st.Events) > maxEvents {
+		e.st.Events = e.st.Events[len(e.st.Events)-maxEvents:]
+	}
+	return ev
+}
+
+// event mencatat event dan membroadcast-nya.
+func (e *Engine) event(clusterID, nodeID, severity, message string) {
+	e.mu.Lock()
+	var c *model.Cluster
+	var nd *model.Node
+	if clusterID != "" {
+		c = e.findClusterLocked(clusterID)
+	}
+	if c != nil && nodeID != "" {
+		nd, _ = e.findNodeLocked(c, nodeID)
+	}
+	ev := e.eventLocked(c, nd, severity, message)
+	e.saveLocked()
+	cp := cloneJSON(ev)
+	e.mu.Unlock()
+	e.broadcast("event", cp)
+}
+
+// ---------------------------------------------------------------- jobs
+
+// createJobLocked membuat job baru (harus sambil memegang lock).
+func (e *Engine) createJobLocked(cluster *model.Cluster, typ, action, title, target string) *model.Job {
+	j := &model.Job{
+		ID:          newID("job"),
+		ClusterID:   cluster.ID,
+		ClusterName: cluster.Name,
+		Type:        typ,
+		Action:      action,
+		Title:       title,
+		Target:      target,
+		Status:      model.JobRunning,
+		StartedAt:   time.Now(),
+		Logs:        []model.LogEntry{},
+	}
+	e.st.Jobs = append(e.st.Jobs, j)
+	if len(e.st.Jobs) > 400 {
+		e.st.Jobs = e.st.Jobs[len(e.st.Jobs)-400:]
+	}
+	return j
+}
+
+// jobSummary adalah ringkasan job yang dikirim lewat SSE.
+type jobSummary struct {
+	ID          string     `json:"id"`
+	ClusterID   string     `json:"cluster_id"`
+	ClusterName string     `json:"cluster_name"`
+	Title       string     `json:"title"`
+	Action      string     `json:"action"`
+	Target      string     `json:"target,omitempty"`
+	Status      string     `json:"status"`
+	Progress    int        `json:"progress"`
+	Error       string     `json:"error,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+}
+
+func summarizeJob(j *model.Job) jobSummary {
+	return jobSummary{
+		ID: j.ID, ClusterID: j.ClusterID, ClusterName: j.ClusterName, Title: j.Title,
+		Action: j.Action, Target: j.Target, Status: j.Status, Progress: j.Progress,
+		Error: j.Error, FinishedAt: j.FinishedAt,
+	}
+}
+
+func (e *Engine) broadcastClusterLocked(c *model.Cluster) {
+	data := map[string]any{"id": c.ID, "name": c.Name, "status": c.Status, "updated_at": c.UpdatedAt.UnixMilli()}
+	go e.broadcast("cluster", data)
+}
+
+func (e *Engine) broadcastJobSummaryLocked(j *model.Job) {
+	go e.broadcast("job", summarizeJob(j))
+}
+
+// jobLog menambahkan satu baris log ke job dan membroadcast-nya.
+func (e *Engine) jobLog(jobID, level, format string, args ...any) {
+	msg := e.render(format, args...)
+	entry := model.LogEntry{Time: time.Now(), Level: level, Message: msg}
+	e.mu.Lock()
+	j := e.findJobLocked(jobID)
+	if j == nil {
+		e.mu.Unlock()
+		return
+	}
+	entry.Seq = len(j.Logs)
+	j.Logs = append(j.Logs, entry)
+	if len(j.Logs) > maxJobLogs {
+		j.Logs = j.Logs[len(j.Logs)-maxJobLogs:]
+	}
+	summary := summarizeJob(j)
+	e.mu.Unlock()
+	e.broadcast("log", map[string]any{"job_id": jobID, "entry": entry})
+	e.broadcast("job", summary)
+}
+
+// setProgress memperbarui progres job.
+func (e *Engine) setProgress(jobID string, progress int) {
+	if progress > 100 {
+		progress = 100
+	}
+	e.mu.Lock()
+	j := e.findJobLocked(jobID)
+	if j == nil {
+		e.mu.Unlock()
+		return
+	}
+	j.Progress = progress
+	summary := summarizeJob(j)
+	e.mu.Unlock()
+	e.broadcast("job", summary)
+}
+
+// finishJob menandai job selesai (sukses/gagal).
+func (e *Engine) finishJob(jobID, status, errMsg string) {
+	now := time.Now()
+	e.mu.Lock()
+	j := e.findJobLocked(jobID)
+	if j == nil {
+		e.mu.Unlock()
+		return
+	}
+	j.Status = status
+	j.FinishedAt = &now
+	if status == model.JobSuccess {
+		j.Progress = 100
+		j.Error = ""
+	} else {
+		j.Error = errMsg
+	}
+	summary := summarizeJob(j)
+	e.saveLocked()
+	e.mu.Unlock()
+	e.broadcast("job", summary)
+}
+
+// failJob mencatat error pada job lalu menggagalkannya.
+func (e *Engine) failJob(jobID, format string, args ...any) {
+	msg := e.render(format, args...)
+	e.jobLog(jobID, "error", "%s", msg)
+	e.finishJob(jobID, model.JobFailed, msg)
+}

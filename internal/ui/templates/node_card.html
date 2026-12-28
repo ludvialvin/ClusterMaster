@@ -1,0 +1,62 @@
+{{define "node-card"}}
+<div class="card overflow-hidden" data-node-card="{{.ID}}" data-node-url="/clusters/{{.ClusterID}}/nodes/{{.ID}}">
+  <div class="flex items-start justify-between gap-3 border-b border-white/5 px-4 py-3.5">
+    <div class="flex min-w-0 items-center gap-2.5">
+      {{template "node-status-dot" .}}
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <a href="/clusters/{{.ClusterID}}/nodes/{{.ID}}" class="truncate text-sm font-semibold text-white hover:text-cyan-200">{{.Name}}</a>
+          {{if .IsPrimary}}<span class="badge border-emerald-500/30 bg-emerald-500/10 text-emerald-300">{{t "role.primary"}}</span>
+          {{else if .IsMember}}<span class="badge border-violet-500/30 bg-violet-500/10 text-violet-300">{{t "role.member"}}</span>
+          {{else}}<span class="badge border-white/10 bg-white/5 text-slate-400">{{t "role.secondary"}}</span>{{end}}
+          {{if .Overrides}}<span class="badge border-amber-500/30 bg-amber-500/10 text-amber-300">{{t "node.override_count" .Overrides}}</span>{{end}}
+        </div>
+        <p class="mono mt-0.5 text-slate-500">{{.Host}}:{{.Port}} · sid {{.ServerID}}</p>
+      </div>
+    </div>
+    <div class="flex shrink-0 flex-col items-end gap-1">
+      <span class="badge {{statusClass .Status}}">{{statusLabel .Status}}</span>
+      {{if .Info}}<span class="mono text-[10px] text-slate-600">MySQL {{.Info.Version}}</span>{{end}}
+    </div>
+  </div>
+
+  {{if and .Info (eq .Type "replication")}}
+    <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 px-4 py-3 text-xs sm:grid-cols-4">
+      <div><span class="text-slate-500">{{t "node.io_thread"}}</span><p class="mono mt-0.5 {{if eq .Info.ReplIO "Running"}}text-emerald-300{{else if eq .Info.ReplIO ""}}text-slate-500{{else}}text-amber-300{{end}}">{{orDash .Info.ReplIO}}</p></div>
+      <div><span class="text-slate-500">{{t "node.sql_thread"}}</span><p class="mono mt-0.5 {{if eq .Info.ReplSQL "Running"}}text-emerald-300{{else if eq .Info.ReplSQL ""}}text-slate-500{{else}}text-amber-300{{end}}">{{orDash .Info.ReplSQL}}</p></div>
+      <div><span class="text-slate-500">{{t "node.lag"}}</span><p class="mono mt-0.5 text-slate-200">{{printf "%.1f" .Info.Lag}}s</p></div>
+      <div><span class="text-slate-500">{{t "node.source"}}</span><p class="mono mt-0.5 truncate text-slate-400" title="{{orDash .Info.ReplicationFrom}}">{{orDash .Info.ReplicationFrom}}</p></div>
+    </div>
+  {{else if .Info}}
+    <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 px-4 py-3 text-xs sm:grid-cols-4">
+      <div><span class="text-slate-500">{{t "node.member_state"}}</span><p class="mono mt-0.5 {{if eq .Info.MemberState "ONLINE"}}text-emerald-300{{else}}text-amber-300{{end}}">{{orDash .Info.MemberState}}</p></div>
+      <div><span class="text-slate-500">{{t "node.read_only"}}</span><p class="mono mt-0.5 {{if .Info.ReadOnly}}text-amber-300{{else}}text-emerald-300{{end}}">{{if .Info.ReadOnly}}ON{{else}}OFF{{end}}</p></div>
+      <div><span class="text-slate-500">{{t "node.database"}}</span><p class="mono mt-0.5 text-slate-200">{{t "node.db_tables" .Info.Databases .Info.Tables}}</p></div>
+      <div><span class="text-slate-500">{{t "node.data_size"}}</span><p class="mono mt-0.5 text-slate-200">{{printf "%.1f" .Info.DataSizeMB}} MB</p></div>
+    </div>
+  {{else if .InfoError}}
+    <p class="px-4 py-3 text-[11px] text-rose-400/80">{{.InfoError}}</p>
+  {{end}}
+
+  <div class="grid grid-cols-4 gap-2 border-t border-white/5 px-4 py-3 text-center">
+    <div><p class="mono text-slate-200">{{printf "%.1f" .Metrics.CPU}}%</p><p class="text-[10px] uppercase tracking-wider text-slate-500">cpu</p></div>
+    <div><p class="mono text-slate-200">{{printf "%.1f" .Metrics.Mem}}%</p><p class="text-[10px] uppercase tracking-wider text-slate-500">mem</p></div>
+    <div><p class="mono text-slate-200">{{.Metrics.Conn}}</p><p class="text-[10px] uppercase tracking-wider text-slate-500">conn</p></div>
+    <div><p class="mono text-slate-200">{{.Metrics.QPS}}</p><p class="text-[10px] uppercase tracking-wider text-slate-500">qps</p></div>
+  </div>
+
+  <div class="flex flex-wrap gap-2 border-t border-white/5 px-4 py-3">
+    <a href="/clusters/{{.ClusterID}}/nodes/{{.ID}}" class="btn btn-ghost btn-xs">{{t "node.detail_config"}}</a>
+    {{if .CanQuery}}<button class="btn btn-ghost btn-xs" data-query-node="{{.ID}}" data-node-name="{{.Name}}">Query</button>{{end}}
+    {{if eq .Status "online"}}
+      <button class="btn btn-ghost btn-xs" data-action="restart" data-cluster="{{.ClusterID}}" data-node="{{.ID}}">{{t "action.restart"}}</button>
+      <button class="btn btn-ghost btn-xs" data-action="stop" data-cluster="{{.ClusterID}}" data-node="{{.ID}}">{{t "action.stop"}}</button>
+    {{else if eq .Status "offline"}}
+      <button class="btn btn-ghost btn-xs" data-action="start" data-cluster="{{.ClusterID}}" data-node="{{.ID}}">{{t "action.start"}}</button>
+    {{end}}
+    {{if .CanBePrimary}}
+      <button class="btn btn-primary btn-xs" data-promote="{{.ID}}" data-cluster="{{.ClusterID}}" data-node-name="{{.Name}}">{{t "node.make_primary"}}</button>
+    {{end}}
+  </div>
+</div>
+{{end}}

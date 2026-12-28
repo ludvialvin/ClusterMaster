@@ -1,0 +1,159 @@
+{{define "node"}}
+<div class="space-y-5" id="node-page" data-cluster-id="{{.Cluster.ID}}" data-node-id="{{.Node.ID}}">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+        <a href="/clusters" class="hover:text-cyan-300">{{t "nav.clusters"}}</a><span>/</span>
+        <a href="/clusters/{{.Cluster.ID}}" class="hover:text-cyan-300">{{.Cluster.Name}}</a><span>/</span>
+        <span class="text-slate-400">{{.Node.Name}}</span>
+      </div>
+      <div class="mt-1 flex flex-wrap items-center gap-3">
+        <h2 class="truncate text-2xl font-semibold tracking-tight text-white">{{.Node.Name}}</h2>
+        {{if .Node.IsPrimary}}<span class="badge border-emerald-500/30 bg-emerald-500/10 text-emerald-300">{{t "role.primary"}}</span>{{else}}<span class="badge border-white/10 bg-white/5 text-slate-300">{{t "role.secondary"}}</span>{{end}}
+        <span class="badge {{statusClass .Node.Status}}">{{statusLabel .Node.Status}}</span>
+      </div>
+      <p class="mono mt-1.5 text-xs text-slate-500">{{.Node.Host}}:{{.Node.Port}} · server_id {{.Node.ServerID}} · MySQL {{.Cluster.Version}} · {{modeLabel .Cluster.Mode}}</p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {{if .Node.CanBePrimary}}
+        <button class="btn btn-primary btn-xs" data-promote="{{.Node.ID}}" data-cluster="{{.Cluster.ID}}" data-node-name="{{.Node.Name}}">{{t "node.make_primary"}}</button>
+      {{end}}
+      {{if eq .Node.Status "online"}}
+        <button class="btn btn-ghost btn-xs" data-action="restart" data-cluster="{{.Cluster.ID}}" data-node="{{.Node.ID}}">{{t "action.restart"}}</button>
+        <button class="btn btn-ghost btn-xs" data-action="stop" data-cluster="{{.Cluster.ID}}" data-node="{{.Node.ID}}">{{t "action.stop"}}</button>
+      {{else}}
+        <button class="btn btn-ghost btn-xs" data-action="start" data-cluster="{{.Cluster.ID}}" data-node="{{.Node.ID}}">{{t "action.start"}}</button>
+      {{end}}
+    </div>
+  </div>
+
+  {{if .Node.Info}}
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div class="card p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">{{t "node.version"}}</p>
+        <p class="mt-1.5 text-lg font-semibold text-white">{{.Node.Info.Version}}</p>
+        <p class="mt-0.5 truncate text-[11px] text-slate-500">{{.Node.Info.VersionComment}}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">{{t "node.uptime"}}</p>
+        <p class="mt-1.5 text-lg font-semibold text-white">{{uptime .Node.Info.Uptime}}</p>
+        <p class="mt-0.5 text-[11px] text-slate-500">>{{t "node.conn_active" .Node.Info.ThreadsConnected .Node.Info.ThreadsRunning}}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">{{t "node.data"}}</p>
+        <p class="mt-1.5 text-lg font-semibold text-white">{{printf "%.1f" .Node.Info.DataSizeMB}} MB</p>
+        <p class="mt-0.5 text-[11px] text-slate-500">>{{t "node.db_tables" .Node.Info.Databases .Node.Info.Tables}}</p>
+      </div>
+      <div class="card p-4">
+        <p class="text-[11px] uppercase tracking-wider text-slate-500">{{t "node.write_mode"}}</p>
+        <p class="mt-1.5 text-lg font-semibold {{if .Node.Info.SuperReadOnly}}text-amber-300{{else if .Node.Info.ReadOnly}}text-amber-300{{else}}text-emerald-300{{end}}">
+          {{if .Node.Info.SuperReadOnly}}SUPER READ ONLY{{else if .Node.Info.ReadOnly}}READ ONLY{{else}}READ WRITE{{end}}
+        </p>
+        <p class="mt-0.5 mono text-[11px] text-slate-500">gtid {{orDash .Node.Info.GtidMode}}</p>
+      </div>
+    </div>
+  {{end}}
+
+  <div class="grid gap-5 xl:grid-cols-5">
+    <section class="card xl:col-span-3" id="config-panel" data-cluster-id="{{.Cluster.ID}}" data-node-id="{{.Node.ID}}">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 px-5 py-3.5">
+        <div>
+          <h3 class="text-sm font-semibold tracking-tight text-slate-200">{{t "node.config.title"}}</h3>
+          <p class="mt-0.5 text-[11px] text-slate-500">{{t "node.config.hint"}}</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button class="btn btn-ghost btn-xs" id="config-reset">{{t "node.config.reset"}}</button>
+          <button class="btn btn-primary btn-xs" id="config-save" disabled>{{t "node.config.save"}}</button>
+        </div>
+      </div>
+
+      {{if .ConfigError}}
+        <p class="px-5 py-6 text-xs text-rose-400">{{.ConfigError}}</p>
+      {{else}}
+        <div class="flex flex-wrap gap-1.5 border-b border-white/5 px-4 py-2.5" id="config-categories">
+          <button class="chip chip-active" data-category="all">{{t "node.config.all"}}</button>
+          {{range configCategories}}<button class="chip" data-category="{{.Key}}">{{.Label}}</button>{{end}}
+        </div>
+        <div class="max-h-[540px] divide-y divide-white/5 overflow-y-auto scroll-thin">
+          {{range .Config.Items}}
+            <div class="config-row px-4 py-3" data-category="{{.Category}}" data-name="{{.Name}}">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="mono text-xs font-medium text-slate-200">{{.Name}}</span>
+                    {{if .Overridden}}<span class="badge border-amber-500/30 bg-amber-500/10 text-amber-300">{{t "node.config.overridden"}}</span>{{end}}
+                    {{if not .Dynamic}}<span class="badge border-sky-500/30 bg-sky-500/10 text-sky-300">{{t "node.config.restart"}}</span>{{end}}
+                    {{if not .Editable}}<span class="badge border-white/10 bg-white/5 text-slate-500">{{t "node.config.managed"}}</span>{{end}}
+                  </div>
+                  <p class="mt-0.5 text-[11px] text-slate-500">{{.Description}}</p>
+                  {{if .RestartNote}}<p class="mt-0.5 text-[11px] text-sky-400/80">{{.RestartNote}}</p>{{end}}
+                </div>
+                <div class="w-56 shrink-0">
+                  {{if eq .Type "enum"}}
+                    <select class="input config-input text-xs" data-name="{{.Name}}" data-original="{{.Value}}" {{if not .Editable}}disabled{{end}}>
+                      {{range .Options}}<option value="{{.}}" {{if eq . $.Value}}selected{{end}}>{{.}}</option>{{end}}
+                    </select>
+                  {{else if eq .Type "bool"}}
+                    <select class="input config-input text-xs" data-name="{{.Name}}" data-original="{{.Value}}" {{if not .Editable}}disabled{{end}}>
+                      <option value="ON" {{if eq .Value "ON"}}selected{{end}}>ON</option>
+                      <option value="OFF" {{if eq .Value "OFF"}}selected{{end}}>OFF</option>
+                    </select>
+                  {{else}}
+                    <input class="input config-input text-xs" data-name="{{.Name}}" data-original="{{.Value}}" value="{{.Value}}" {{if not .Editable}}disabled{{end}}>
+                  {{end}}
+                  <p class="mt-1 text-right text-[10px] text-slate-600">{{t "node.config.default"}} <span class="mono">{{.Default}}</span>{{if .Unit}} · {{.Unit}}{{end}}</p>
+                </div>
+              </div>
+            </div>
+          {{end}}
+        </div>
+      {{end}}
+    </section>
+
+    <div class="space-y-5 xl:col-span-2">
+      <section class="card">
+        <div class="flex items-center justify-between border-b border-white/5 px-5 py-3.5">
+          <h3 class="text-sm font-semibold tracking-tight text-slate-200">{{t "node.repl.title"}}</h3>
+        </div>
+        <div class="space-y-2 p-4 text-xs">
+          {{if .Node.Info}}
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.role"}}</span><span class="mono text-slate-200">{{.Node.Info.Role}}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.io_thread"}}</span><span class="mono {{if eq .Node.Info.ReplIO "Running"}}text-emerald-300{{else}}text-slate-400{{end}}">{{orDash .Node.Info.ReplIO}}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.sql_thread"}}</span><span class="mono {{if eq .Node.Info.ReplSQL "Running"}}text-emerald-300{{else}}text-slate-400{{end}}">{{orDash .Node.Info.ReplSQL}}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.source"}}</span><span class="mono text-slate-300">{{orDash .Node.Info.ReplicationFrom}}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.lag"}}</span><span class="mono text-slate-300">{{printf "%.1f" .Node.Info.Lag}}s</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">{{t "node.member_state"}}</span><span class="mono text-slate-300">{{orDash .Node.Info.MemberState}}</span></div>
+            <div class="flex justify-between"><span class="text-slate-500">Server UUID</span><span class="mono truncate text-slate-400" title="{{.Node.Info.ServerUUID}}">{{shortID .Node.Info.ServerUUID}}</span></div>
+            {{if .Node.Info.LastError}}<p class="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1.5 text-[11px] text-rose-300">{{.Node.Info.LastError}}</p>{{end}}
+          {{else}}
+            <p class="text-slate-500">{{t "node.no_runtime_info"}}</p>
+          {{end}}
+        </div>
+      </section>
+
+      <section class="card p-4">
+        <h3 class="text-sm font-semibold text-slate-200">{{t "node.others"}}</h3>
+        <div class="mt-3 space-y-1.5">
+          {{range .Nodes}}
+            <a href="/clusters/{{$.Cluster.ID}}/nodes/{{.ID}}" class="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs hover:bg-white/5 {{if eq .ID $.Node.ID}}bg-cyan-500/10 text-cyan-200{{else}}text-slate-300{{end}}">
+              <span class="flex items-center gap-2">{{template "node-status-dot" .}}<span>{{.Name}}</span></span>
+              <span class="mono text-[10px] text-slate-500">{{.Host}}</span>
+            </a>
+          {{end}}
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="grid gap-5 xl:grid-cols-2">
+    <a href="/clusters/{{.Cluster.ID}}?tab=query" class="card card-hover p-5">
+      <h3 class="text-sm font-semibold text-slate-200">{{t "query.title"}} →</h3>
+      <p class="mt-1 text-xs text-slate-500">{{t "node.query_desc" .Node.Name}}</p>
+    </a>
+    <a href="/clusters/{{.Cluster.ID}}?tab=backup" class="card card-hover p-5">
+      <h3 class="text-sm font-semibold text-slate-200">{{t "common.backup"}} →</h3>
+      <p class="mt-1 text-xs text-slate-500">{{t "node.backup_desc"}}</p>
+    </a>
+  </div>
+</div>
+{{end}}

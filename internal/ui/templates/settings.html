@@ -1,0 +1,98 @@
+{{define "settings"}}
+<div class="mx-auto max-w-2xl space-y-5">
+  <form id="settings-form" class="card space-y-5 p-5 sm:p-6">
+    <div>
+      <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "settings.appearance.title"}}</h2>
+      <p class="mt-1 text-xs text-slate-500">{{t "settings.appearance.hint"}}</p>
+    </div>
+
+    <div class="grid gap-3 sm:grid-cols-3" id="theme-options">
+      {{$cur := .Settings.Theme}}
+      {{range .Themes}}
+        <label class="theme-option {{if eq .Key $cur}}theme-option-active{{end}}" data-theme-option="{{.Key}}">
+          <input type="radio" name="theme" value="{{.Key}}" class="peer sr-only" {{if eq .Key $cur}}checked{{end}}>
+          <span class="mt-0.5 shrink-0 text-slate-400" data-theme-icon="{{.Key}}">
+            {{if eq .Key "system"}}
+              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="4" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/></svg>
+            {{else if eq .Key "dark"}}
+              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"/></svg>
+            {{else}}
+              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></svg>
+            {{end}}
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-medium text-slate-200">{{.Label}}</span>
+            <span class="mt-0.5 block text-[11px] leading-relaxed text-slate-500">{{.Hint}}</span>
+          </span>
+        </label>
+      {{end}}
+    </div>
+    <p class="text-[11px] text-slate-600">
+      {{t "theme.active"}}: <span class="text-slate-400" id="theme-effective">{{.ThemeLabel}}</span>.
+      {{t "settings.theme.note"}}
+    </p>
+
+    <div class="border-t border-white/5 pt-5">
+      <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "lang.settings.title"}}</h2>
+      <p class="mt-1 text-xs text-slate-500">{{t "lang.settings.hint"}}</p>
+    </div>
+    <div class="grid gap-3 sm:grid-cols-2" id="language-options">
+      {{$curLang := .Settings.Language}}
+      {{range .Languages}}
+        <label class="theme-option {{if eq .Key $curLang}}theme-option-active{{end}}" data-language-option="{{.Key}}">
+          <input type="radio" name="language" value="{{.Key}}" class="peer sr-only" {{if eq .Key $curLang}}checked{{end}}>
+          <span class="mt-0.5 shrink-0 text-slate-400">
+            <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+          </span>
+          <span class="min-w-0">
+            <span class="block text-sm font-medium text-slate-200">{{.Label}}</span>
+            <span class="mt-0.5 block text-[11px] leading-relaxed text-slate-500">{{if eq .Key "en"}}{{t "lang.en.hint"}}{{else}}{{t "lang.id.hint"}}{{end}}</span>
+          </span>
+        </label>
+      {{end}}
+    </div>
+
+    <div class="border-t border-white/5 pt-5">
+      <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "settings.general.title"}}</h2>
+      <p class="mt-1 text-xs text-slate-500">{{t "settings.general.hint"}}</p>
+    </div>
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="label" for="set-mode">{{t "settings.mode.label"}}</label>
+        <select class="input" id="set-mode" name="mode">
+          <option value="sandbox" {{if eq .Settings.Mode "sandbox"}}selected{{end}}>{{t "mode.sandbox"}}</option>
+          <option value="ssh" {{if eq .Settings.Mode "ssh"}}selected{{end}}>{{t "mode.ssh"}}</option>
+        </select>
+      </div>
+      <div>
+        <label class="label" for="set-version">{{t "settings.version.label"}}</label>
+        <select class="input" id="set-version" name="default_version">
+          {{range .Versions}}<option value="{{.}}" {{if eq . $.Settings.DefaultVersion}}selected{{end}}>MySQL {{.}}</option>{{end}}
+        </select>
+      </div>
+    </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.ssh.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.ssh.hint"}}</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><label class="label" for="set-ssh-user">{{t "settings.ssh.user"}}</label><input class="input" id="set-ssh-user" name="ssh_user" value="{{.Settings.SSH.User}}"></div>
+        <div><label class="label" for="set-ssh-port">{{t "settings.ssh.port"}}</label><input class="input" id="set-ssh-port" name="ssh_port" value="{{if .Settings.SSH.Port}}{{.Settings.SSH.Port}}{{else}}22{{end}}" inputmode="numeric"></div>
+        <div><label class="label" for="set-ssh-pass">{{t "settings.ssh.password"}}</label><input class="input" id="set-ssh-pass" name="ssh_password" type="password" value="{{.Settings.SSH.Password}}"></div>
+        <div><label class="label" for="set-ssh-key">{{t "settings.ssh.key_path"}}</label><input class="input" id="set-ssh-key" name="ssh_key_path" value="{{.Settings.SSH.KeyPath}}"></div>
+      </div>
+    </div>
+    <div class="flex items-center justify-end gap-3">
+      <span id="settings-msg" class="hidden text-xs text-emerald-400">{{t "settings.saved"}}</span>
+      <button type="submit" class="btn btn-primary">{{t "settings.save"}}</button>
+    </div>
+  </form>
+
+  <div class="card p-5 text-xs text-slate-500">
+    <h3 class="text-sm font-semibold text-slate-200">{{t "settings.about.title"}}</h3>
+    <ul class="mt-3 space-y-2">
+      <li><span class="text-slate-300">Sandbox</span> — {{t "settings.about.sandbox"}}</li>
+      <li><span class="text-slate-300">SSH</span> — {{t "settings.about.ssh"}}</li>
+    </ul>
+  </div>
+</div>
+{{end}}

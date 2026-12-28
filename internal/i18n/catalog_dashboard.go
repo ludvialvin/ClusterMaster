@@ -1,0 +1,53 @@
+// Katalog pesan untuk halaman dashboard & teks umum.
+package i18n
+
+func init() {
+	register(EN, map[string]string{
+		"common.view_all":                  "View all",
+		"dashboard.start_badge":            "Get started",
+		"dashboard.hero.title":             "Manage MySQL clusters from one control plane",
+		"dashboard.hero.body_a":            "Deploy",
+		"dashboard.hero.replication":       "MySQL Replication",
+		"dashboard.hero.body_b":            "or",
+		"dashboard.hero.group_replication": "Group Replication",
+		"dashboard.hero.body_c":            "(single-primary / multi-primary), monitor replication, and control primary and replica nodes right from the dashboard.",
+		"dashboard.hero.deploy_first":      "Deploy your first cluster",
+		"dashboard.hero.try_gr":            "Try Group Replication",
+		"dashboard.stat.clusters":          "Clusters",
+		"dashboard.stat.healthy_count":     "%d healthy · %d need attention",
+		"dashboard.stat.nodes_online":      "Nodes online",
+		"dashboard.stat.nodes_offline":     "%d node offline",
+		"dashboard.stat.qps":               "Queries / second",
+		"dashboard.stat.connections":       "%d active connections",
+		"dashboard.stat.max_lag":           "Max lag",
+		"dashboard.stat.lag_note":          "replication between nodes",
+		"dashboard.section.clusters":       "Clusters",
+		"dashboard.stat.node":              "node",
+		"dashboard.section.activity":       "Recent activity",
+		"dashboard.no_activity":            "No activity yet.",
+	})
+	register(ID, map[string]string{
+		"common.view_all":                  "Lihat semua",
+		"dashboard.start_badge":            "Mulai",
+		"dashboard.hero.title":             "Kelola cluster MySQL dari satu control plane",
+		"dashboard.hero.body_a":            "Deploy cluster",
+		"dashboard.hero.replication":       "MySQL Replication",
+		"dashboard.hero.body_b":            "atau",
+		"dashboard.hero.group_replication": "Group Replication",
+		"dashboard.hero.body_c":            "(single-primary / multi-primary), pantau replikasi, dan kendalikan node primary maupun replica langsung dari dashboard.",
+		"dashboard.hero.deploy_first":      "Deploy cluster pertama",
+		"dashboard.hero.try_gr":            "Coba Group Replication",
+		"dashboard.stat.clusters":          "Cluster",
+		"dashboard.stat.healthy_count":     "%d healthy · %d perlu perhatian",
+		"dashboard.stat.nodes_online":      "Node online",
+		"dashboard.stat.nodes_offline":     "%d node offline",
+		"dashboard.stat.qps":               "Query / detik",
+		"dashboard.stat.connections":       "%d koneksi aktif",
+		"dashboard.stat.max_lag":           "Lag maks",
+		"dashboard.stat.lag_note":          "replikasi antar node",
+		"dashboard.section.clusters":       "Cluster",
+		"dashboard.stat.node":              "node",
+		"dashboard.section.activity":       "Aktivitas terbaru",
+		"dashboard.no_activity":            "Belum ada aktivitas.",
+	})
+}

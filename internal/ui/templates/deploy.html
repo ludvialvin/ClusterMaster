@@ -1,0 +1,186 @@
+{{define "deploy"}}
+<div class="mx-auto max-w-4xl">
+  <form id="deploy-form" class="space-y-5" autocomplete="off">
+    <!-- Step 1: tipe & topologi -->
+    <section class="card p-5 sm:p-6">
+      <div class="flex items-center gap-2">
+        <span class="grid h-6 w-6 place-items-center rounded-lg bg-cyan-500/15 text-[11px] font-bold text-cyan-300">1</span>
+        <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "deploy.type.title"}}</h2>
+      </div>
+      <p class="mt-2 text-xs text-slate-500">{{t "deploy.type.hint"}}</p>
+
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <label class="cursor-pointer">
+          <input type="radio" name="type" value="replication" class="peer sr-only" {{if eq .PresetType "replication"}}checked{{end}}>
+          <div class="h-full rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-white/20 peer-checked:border-cyan-400/50 peer-checked:bg-cyan-500/[0.07] peer-checked:ring-1 peer-checked:ring-cyan-400/20">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-white">Replication</span>
+              <span class="badge border-cyan-500/30 bg-cyan-500/10 text-cyan-300">{{t "deploy.type.classic"}}</span>
+            </div>
+            <p class="mt-2 text-xs leading-relaxed text-slate-400">{{t "deploy.type.repl_desc_a"}} <span class="text-slate-200">primary</span> {{t "deploy.type.repl_desc_b"}} <span class="text-slate-200">replica</span> {{t "deploy.type.repl_desc_c"}}</p>
+          </div>
+        </label>
+        <label class="cursor-pointer">
+          <input type="radio" name="type" value="group_replication" class="peer sr-only" {{if eq .PresetType "group_replication"}}checked{{end}}>
+          <div class="h-full rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-white/20 peer-checked:border-violet-400/50 peer-checked:bg-violet-500/[0.07] peer-checked:ring-1 peer-checked:ring-violet-400/20">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-white">Group Replication</span>
+              <span class="badge border-violet-500/30 bg-violet-500/10 text-violet-300">{{t "deploy.type.quorum"}}</span>
+            </div>
+            <p class="mt-2 text-xs leading-relaxed text-slate-400">{{t "deploy.type.gr_desc"}}</p>
+          </div>
+        </label>
+      </div>
+
+      <div class="mt-5">
+        <p class="label">{{t "deploy.topology.title"}}</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="cursor-pointer" data-topo-for="replication">
+            <input type="radio" name="topology" value="async" class="peer sr-only" {{if eq .PresetTopology "async"}}checked{{end}}>
+            <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-cyan-400/50 peer-checked:bg-cyan-500/[0.07]">
+              <p class="text-sm font-medium text-slate-200">{{t "topology.async"}}</p>
+              <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.async_desc"}}</p>
+            </div>
+          </label>
+          <label class="cursor-pointer" data-topo-for="replication">
+            <input type="radio" name="topology" value="semi_sync" class="peer sr-only" {{if eq .PresetTopology "semi_sync"}}checked{{end}}>
+            <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-cyan-400/50 peer-checked:bg-cyan-500/[0.07]">
+              <p class="text-sm font-medium text-slate-200">{{t "topology.semi_sync"}}</p>
+              <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.semi_sync_desc"}}</p>
+            </div>
+          </label>
+          <label class="cursor-pointer" data-topo-for="group_replication">
+            <input type="radio" name="topology" value="single-primary" class="peer sr-only" {{if eq .PresetTopology "single-primary"}}checked{{end}}>
+            <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-violet-400/50 peer-checked:bg-violet-500/[0.07]">
+              <p class="text-sm font-medium text-slate-200">{{t "topology.single_primary"}}</p>
+              <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.single_desc"}}</p>
+            </div>
+          </label>
+          <label class="cursor-pointer" data-topo-for="group_replication">
+            <input type="radio" name="topology" value="multi-primary" class="peer sr-only" {{if eq .PresetTopology "multi-primary"}}checked{{end}}>
+            <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-violet-400/50 peer-checked:bg-violet-500/[0.07]">
+              <p class="text-sm font-medium text-slate-200">{{t "topology.multi_primary"}}</p>
+              <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.multi_desc"}}</p>
+            </div>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: node -->
+    <section class="card p-5 sm:p-6">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="grid h-6 w-6 place-items-center rounded-lg bg-cyan-500/15 text-[11px] font-bold text-cyan-300">2</span>
+          <h2 class="text-sm font-semibold tracking-tight text-slate-200">Node</h2>
+        </div>
+        <button type="button" id="add-node-row" class="btn btn-ghost btn-xs">+ {{t "deploy.add_node"}}</button>
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <div>
+          <label class="label" for="cluster-name">{{t "deploy.name.label"}}</label>
+          <input class="input" id="cluster-name" name="name" placeholder="{{t "deploy.name.placeholder"}}" required minlength="3" maxlength="32">
+          <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.name.hint"}}</p>
+        </div>
+        <div>
+          <label class="label" for="cluster-version">{{t "deploy.version.label"}}</label>
+          <select class="input" id="cluster-version" name="version">
+            {{range .Versions}}<option value="{{.}}" {{if eq . $.PresetVersion}}selected{{end}}>MySQL {{.}}</option>{{end}}
+          </select>
+        </div>
+      </div>
+
+      <div class="mt-4 space-y-2" id="node-list">
+        <div class="grid grid-cols-[1fr_1fr_5.5rem_auto] gap-2">
+          <input class="input" name="node_name" placeholder="{{t "deploy.node.name_placeholder"}}" value="db-1">
+          <input class="input" name="node_host" placeholder="{{t "deploy.node.host_placeholder"}}">
+          <input class="input" name="node_port" placeholder="3306" value="3306" inputmode="numeric">
+          <span class="w-8"></span>
+        </div>
+      </div>
+      <p class="mt-2 text-[11px] text-slate-500">{{t "deploy.node.hint"}}</p>
+    </section>
+
+    <!-- Step 3: koneksi & mode -->
+    <section class="card p-5 sm:p-6">
+      <div class="flex items-center gap-2">
+        <span class="grid h-6 w-6 place-items-center rounded-lg bg-cyan-500/15 text-[11px] font-bold text-cyan-300">3</span>
+        <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "deploy.exec.title"}}</h2>
+      </div>
+
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <label class="cursor-pointer">
+          <input type="radio" name="mode" value="sandbox" class="peer sr-only" {{if eq .PresetMode "sandbox"}}checked{{end}}>
+          <div class="h-full rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-cyan-400/50 peer-checked:bg-cyan-500/[0.07]">
+            <p class="text-sm font-medium text-slate-200">{{t "mode.sandbox"}}</p>
+            <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.exec.sandbox_desc"}}</p>
+          </div>
+        </label>
+        <label class="cursor-pointer">
+          <input type="radio" name="mode" value="ssh" class="peer sr-only" {{if eq .PresetMode "ssh"}}checked{{end}}>
+          <div class="h-full rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-amber-400/50 peer-checked:bg-amber-500/[0.07]">
+            <p class="text-sm font-medium text-slate-200">{{t "mode.ssh"}}</p>
+            <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.exec.ssh_desc"}}</p>
+          </div>
+        </label>
+      </div>
+
+      <div class="mt-4 grid gap-4 sm:grid-cols-2" id="repl-credentials">
+        <div>
+          <label class="label" for="repl-user">{{t "deploy.repl.user"}}</label>
+          <input class="input" id="repl-user" name="repl_user" value="repl">
+        </div>
+        <div>
+          <label class="label" for="repl-pass">{{t "deploy.repl.password"}}</label>
+          <input class="input" id="repl-pass" name="repl_password" placeholder="{{t "deploy.repl.password_placeholder"}}">
+        </div>
+      </div>
+
+      <div class="mt-4 rounded-2xl border border-amber-500/20 bg-amber-500/[0.04] p-4" id="ssh-panel" hidden>
+        <p class="text-xs font-semibold text-amber-300">{{t "deploy.ssh.title"}}</p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="label" for="ssh-user">{{t "deploy.ssh.user"}}</label>
+            <input class="input" id="ssh-user" name="ssh_user" placeholder="{{t "deploy.ssh.user_placeholder"}}">
+          </div>
+          <div>
+            <label class="label" for="ssh-port">{{t "deploy.ssh.port"}}</label>
+            <input class="input" id="ssh-port" name="ssh_port" value="22" inputmode="numeric">
+          </div>
+          <div>
+            <label class="label" for="ssh-pass">{{t "deploy.ssh.password"}}</label>
+            <input class="input" id="ssh-pass" name="ssh_password" type="password" placeholder="{{t "deploy.ssh.password_placeholder"}}">
+          </div>
+          <div>
+            <label class="label" for="ssh-key">{{t "deploy.ssh.key_path"}}</label>
+            <input class="input" id="ssh-key" name="ssh_key_path" placeholder="/root/.ssh/id_ed25519">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="label" for="root-pass">{{t "deploy.ssh.root_password"}}</label>
+            <input class="input" id="root-pass" name="root_password" type="password" placeholder="{{t "deploy.ssh.root_password_placeholder"}}">
+          </div>
+        </div>
+        <p class="mt-3 text-[11px] text-slate-500">{{t "deploy.ssh.note"}}</p>
+      </div>
+    </section>
+
+    <div class="flex items-center justify-end gap-3">
+      <a href="/clusters" class="btn btn-ghost">{{t "deploy.cancel"}}</a>
+      <button type="submit" class="btn btn-primary" id="deploy-submit">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg>
+        {{t "deploy.submit"}}
+      </button>
+    </div>
+    <p id="deploy-error" class="hidden rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300"></p>
+  </form>
+</div>
+
+<template id="node-row-template">
+  <div class="grid grid-cols-[1fr_1fr_5.5rem_auto] gap-2">
+    <input class="input" name="node_name" placeholder="{{t "deploy.node.name_placeholder"}}">
+    <input class="input" name="node_host" placeholder="{{t "deploy.node.host_placeholder"}}">
+    <input class="input" name="node_port" placeholder="3306" value="3306" inputmode="numeric">
+    <button type="button" class="btn btn-ghost btn-xs w-8" data-remove-node title="{{t "deploy.remove_node"}}">×</button>
+  </div>
+</template>
+{{end}}

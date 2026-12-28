@@ -1,0 +1,146 @@
+# Changelog
+
+Semua perubahan penting pada proyek ini didokumentasikan di file ini.
+
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/),
+dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
+
+## [Unreleased]
+
+### Added
+
+- **Tema tampilan (dark/light/system)** — pengaturan di **Settings → Tampilan** dengan tiga
+  pilihan: **Ikuti sistem** (default, mengikuti `prefers-color-scheme`), **Gelap**, dan
+  **Terang**.
+  - Tema diterapkan sebelum halaman di-paint (inline script di `<head>`) sehingga tidak ada
+    kedipan warna; atribut `data-theme`/`data-theme-pref` ditulis server.
+  - Mode "ikuti sistem" bereaksi langsung saat OS beralih gelap/terang tanpa reload.
+  - Pemilihan tema berlaku seketika dan tersimpan otomatis lewat `PUT /api/settings`.
+  - Seluruh palet UI dipetakan ulang per tema via CSS variable di `web/src/app.css`,
+    termasuk diagram topologi SVG (`--cm-topo-*`) agar tetap terbaca di latar terang.
+  - Field `theme` (`system`|`dark`|`light`) pada `settings`, divalidasi & dinormalkan server.
+- **Halaman detail cluster bertab**: Ringkasan, Node & MySQL, Query console, Backup.
+- **Daftar node MySQL** (`?tab=nodes`) — role primary/secondary/member, status, IO/SQL thread,
+  lag, sumber replikasi, member state, ukuran data, jumlah database/tabel, metrik per node,
+  serta aksi start/stop/restart/promote per kartu.
+- **Inspeksi runtime node** — `GET /api/clusters/{id}/nodes` dan
+  `GET /api/clusters/{id}/nodes/{nodeID}`; data diambil paralel dan toleran kegagalan.
+- **Konfigurasi MySQL per node** — katalog 24 variabel (replication, binlog, InnoDB, connection,
+  security, performance) dengan tipe, batas nilai, opsi enum, status dinamis/restart, dan flag
+  "dikelola". Editor di `/clusters/{id}/nodes/{nodeID}` dengan filter kategori, indikator
+  perubahan, serta simpan/reset. Override disimpan per node.
+- **Switchover primary** — `POST /api/clusters/{id}/switchover`; replication mengubah primary
+  lama menjadi replica, group replication single-primary memakai `set_as_primary`.
+- **Query console** — `POST /api/clusters/{id}/query` dengan pilihan node (default primary),
+  hasil tabel, durasi, affected rows, pintasan `Ctrl+Enter`, dan tombol query cepat.
+  Mode sandbox memakai mini SQL engine dengan database simulasi `app` & `analytics`.
+- **Backup & restore**:
+  - Target penyimpanan: **local**, **NAS/NFS**, **S3** (Signature V4, endpoint kustom untuk
+    MinIO/Wasabi), dan **SFTP**.
+  - Dump `mysqldump` + kompresi **gzip** sungguhan; nama file `{cluster}-{node}-{timestamp}.sql.gz`.
+  - `POST /api/clusters/{id}/backups` (manual) dan `POST /api/backups/{id}/restore`.
+  - CRUD target: `GET/POST /api/backup-targets`, `GET/PUT/DELETE /api/backup-targets/{id}`;
+    secret disamarkan pada respons.
+- **Jadwal backup (cron)** — CRUD `GET/POST /api/clusters/{id}/schedules`,
+  `PUT/DELETE /api/schedules/{id}`, `POST /api/schedules/{id}/run`. Scheduler latar memeriksa
+  tiap 30 detik, mendukung `keep_last` (pemangkasan riwayat) dan deskripsi cron bahasa Indonesia.
+- **Halaman baru**: `/backups` (target, jadwal lintas cluster, riwayat) dan
+  `/clusters/{id}/backup`.
+- **Event SSE baru**: `backup` dan `backup-target`.
+- **Tes**: 17 tes engine (detail cluster, konfigurasi, query, switchover, backup, restore,
+  cron, scheduler, gzip) dan 5 tes API untuk endpoint baru.
+
+### Changed
+
+- Halaman detail cluster kini memakai tab; data node diambil dari inspeksi live.
+- Validasi konfigurasi dijalankan sebelum cek "operasi berjalan", sehingga kesalahan input
+  selalu menghasilkan `400` (bukan `409`).
+- Semua warna antarmuka dan diagram topologi dipindahkan ke token CSS variable agar tema
+  gelap/terang konsisten; `.card`/`.card-hover` memakai variabel shadow per tema.
+- `.gitignore` tetap menyimpan `data/state.json` di luar repositori.
+
+### Fixed
+
+- `LIMIT` pada query sandbox kini benar-benar membatasi hasil (sebelumnya diabaikan) dan
+  `truncated` hanya bernilai benar bila masih ada baris tersisa.
+- Nama file backup `.gz` kini benar-benar terkompresi gzip dan ukuran yang dicatat sesuai file.
+- `NodeSummary` pada API node memakai field JSON snake_case (sebelumnya KapitalCase).
+- Template kartu node tidak lagi gagal render karena field `IsMember` yang belum ada.
+
+## [0.1.0] — 2026-12-28
+
+Rilis pertama: control plane MySQL cluster dengan dashboard web.
+
+### Added
+
+- **Manajemen cluster MySQL**:
+  - Deploy cluster **Replication** dengan topologi `async` atau `semi_sync`.
+  - Deploy cluster **Group Replication** dengan topologi `single-primary` atau `multi-primary`.
+  - Validasi input: nama cluster/node, tipe, topologi, versi MySQL (8.0 / 8.4 / 9.x),
+    duplikasi nama/host, batas 1–9 node, kebutuhan minimal 3 node untuk Group Replication
+    pada mode SSH.
+  - Dukungan versi MySQL 8.0, 8.4, dan 9.x.
+- **Dashboard web (Tailwind CSS v4, tema gelap)**:
+  - Halaman Dashboard: statistik global, kartu cluster dengan sparkline, timeline aktivitas.
+  - Halaman Clusters: daftar cluster lengkap dengan status, node, QPS, koneksi, lag.
+  - Halaman Detail cluster: generator **topologi SVG** interaktif (star untuk replication,
+    mesh untuk group replication), kartu node dengan role/status/metrik, grafik metrik live,
+    daftar operasi terakhir, dan event cluster.
+  - Halaman Deploy: wizard 3 langkah dengan pilihan tipe, topologi dinamis, baris node
+    dinamis, serta panel kredensial SSH yang muncul sesuai mode.
+  - Halaman Jobs & Log: daftar job dengan progress bar dan viewer log streaming.
+  - Halaman Settings: mode engine default, versi MySQL default, kredensial SSH default.
+  - Layout responsif (sidebar di desktop, menu dropdown di mobile).
+- **Operasi cluster & node**:
+  - `start`, `stop`, `restart`, `promote` (switchover), `rescan` (health check),
+    `add_node`, dan `destroy`.
+  - Job runner asinkron dengan progres dan log, satu operasi berjalan per cluster (409 bila sibuk).
+- **Provisioner ganda**:
+  - **Sandbox** — simulasi penuh operasi MySQL beserta metrik acak tiap 5 detik.
+  - **SSH** — provisioning nyata via SSH: instal MySQL bila belum ada (apt/dnf/yum),
+    tulis konfigurasi GTID/row-based replication, bootstrap/join Group Replication,
+    setup replikasi, promote, dan rescan status.
+- **Monitoring**:
+  - Metrik agregat per cluster (QPS, koneksi, CPU, lag) dengan riwayat 90 titik.
+  - Status per node: IO/SQL thread, lag, member state, GTID, CPU/mem/koneksi/QPS/uptime.
+- **Real-time**: Server-Sent Events (`/api/events`) dengan event bernama `job`, `log`,
+  `metrics`, `event`, dan `cluster`, lengkap dengan heartbeat untuk koneksi idle.
+- **Persistensi state** ke `data/state.json` secara atomik, termasuk generasi ID acak aman
+  dan UUID untuk `group_replication_group_name`.
+- **HTTP API JSON**: daftar/buat/detail cluster, aksi cluster, daftar/detail job, settings.
+- **CLI**: flag `-addr` dan `-state` (dengan dukungan env `CM_ADDR` / `CM_STATE`),
+  graceful shutdown, dan request logging.
+- **Tooling**: `Makefile` (build, run, css, css-watch, test, test-short, vet, fmt, tidy, clean),
+  `.gitignore`, dan dokumentasi `README.md`.
+- **Tes**: tes engine (deploy, validasi, failover, promote, quorum, add node, destroy,
+  aksi bersamaan) dan tes API (halaman, aset, deploy, detail, validasi, aksi, settings, SSE).
+
+### Fixed
+
+- Status cluster tidak lagi tertahan di `deploying` setelah deployment selesai.
+- `promote` pada Replication kini memperbarui role node (primary lama menjadi replica),
+  bukan hanya `primary_node_id`.
+- Aksi `stop` pada primary Replication kini dianggap sukses dengan peringatan di event;
+  cluster menjadi `degraded` tanpa primary sampai node lain di-promote.
+- SSE kini mengirim nama event (`event: <tipe>`) sehingga update live di UI berfungsi.
+- Atribut `pattern` HTML pada input nama cluster yang tidak valid di Chromium dihapus;
+  validasi tetap dijalankan di engine.
+- Nama node minimal 2 karakter (sebelumnya 3), selaras dengan default nama otomatis.
+- Judul job aksi tidak lagi menggandakan kata "node".
+- `go.mod` diselaraskan ke Go 1.26 (versi minimum yang didukung dependensi `x/crypto`).
+
+### Security
+
+- Password SSH, password replikasi, dan root password disimpan apa adanya di file state;
+  hanya disarankan untuk jaringan tepercaya (lihat `TODO.md`).
+- Verifikasi host key SSH dinonaktifkan untuk kebutuhan lab/internal.
+
+### Known limitations
+
+- Belum ada autentikasi/otorisasi dan belum ada dukungan HTTPS bawaan.
+- Belum ada dukungan backup/restore, upgrade rolling, atau konfigurasi ulang node.
+- Monitoring belum menghubungi MySQL secara langsung; hanya sandbox yang mengisi metrik
+  secara otomatis, mode SSH memakai `rescan` on-demand.
+
+[Unreleased]: https://github.com/clustermaster/clustermaster/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/clustermaster/clustermaster/releases/tag/v0.1.0

@@ -1,0 +1,116 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/clustermaster/clustermaster/internal/api"
+	"github.com/clustermaster/clustermaster/internal/engine"
+	"github.com/clustermaster/clustermaster/internal/model"
+	"github.com/clustermaster/clustermaster/internal/store"
+)
+
+func main() {
+	var (
+		addr      = flag.String("addr", ":8080", "alamat listen HTTP (mis. :8080)")
+		statePath = flag.String("state", "data/state.json", "lokasi file state JSON")
+	)
+	flag.Parse()
+
+	if env := os.Getenv("CM_ADDR"); env != "" && *addr == ":8080" {
+		*addr = env
+	}
+	if env := os.Getenv("CM_STATE"); env != "" && *statePath == "data/state.json" {
+		*statePath = env
+	}
+
+	storer := store.Open(*statePath)
+	st, err := storer.Load()
+	if err != nil {
+		log.Fatalf("gagal memuat state %s: %v", *statePath, err)
+	}
+	if st.Settings.Mode == "" {
+		st.Settings.Mode = model.ModeSandbox
+	}
+	if st.Settings.DefaultVersion == "" {
+		st.Settings.DefaultVersion = "8.4"
+	}
+
+	eng := engine.New(st, storer)
+	eng.Start()
+	defer eng.Close()
+
+	srv, err := api.New(eng)
+	if err != nil {
+		log.Fatalf("gagal menyiapkan server: %v", err)
+	}
+
+	httpSrv := &http.Server{
+		Addr:              *addr,
+		Handler:           requestLogger(srv.Handler()),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Printf("ClusterMaster berjalan di http://localhost%s (state: %s)", displayAddr(*addr), *statePath)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("server berhenti: %v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+	log.Println("menutup server...")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(ctx)
+}
+
+func displayAddr(addr string) string {
+	if strings.HasPrefix(addr, ":") {
+		return addr
+	}
+	return addr
+}
+
+func requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// SSE stream jangan di-log terlalu berisik; cukup error & mutasi
+		if r.URL.Path == "/api/events" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(sw, r)
+		if r.Method != http.MethodGet || sw.status >= 400 {
+			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// Flush meneruskan flush untuk SSE.
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}

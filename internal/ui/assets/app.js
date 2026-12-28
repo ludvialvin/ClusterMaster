@@ -1,0 +1,551 @@
+// ClusterMaster — interaksi UI (SSE, aksi node, wizard deploy).
+(function () {
+  "use strict";
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  // ------------------------------------------------------------ i18n
+  // Kamus diisi server (window.CM_I18N) sesuai bahasa aktif.
+  // Placeholder memakai %s / %d, sama seperti katalog Go.
+  const I18N = window.CM_I18N || {};
+  function tr(key, ...args) {
+    let s = I18N[key];
+    if (s === undefined) s = key;
+    let i = 0;
+    return String(s).replace(/%[sd]/g, () => (i < args.length ? String(args[i++]) : ""));
+  }
+
+  // ------------------------------------------------------------ toast
+  function toast(message, type) {
+    const root = $("#toasts");
+    if (!root) return;
+    const el = document.createElement("div");
+    const tone =
+      type === "error"
+        ? "border-rose-500/40 bg-rose-950/90 text-rose-200"
+        : type === "warn"
+        ? "border-amber-500/40 bg-amber-950/90 text-amber-100"
+        : "border-cyan-500/30 bg-ink-900/95 text-slate-200";
+    el.className =
+      "pointer-events-auto rounded-xl border px-4 py-3 text-xs shadow-2xl backdrop-blur transition duration-300 " +
+      tone;
+    el.textContent = message;
+    root.appendChild(el);
+    requestAnimationFrame(() => {
+      el.style.opacity = "1";
+    });
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transform = "translateY(6px)";
+      setTimeout(() => el.remove(), 300);
+    }, 4200);
+  }
+
+  // ------------------------------------------------------------ API
+  async function api(method, url, body) {
+    const opts = { method, headers: {} };
+    if (body !== undefined) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = null;
+    }
+    if (!res.ok) {
+      const msg = (data && (data.error || data.message)) || res.statusText || tr("request_failed");
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  // ------------------------------------------------------------ SSE
+  let es = null;
+  const jobStatusHooks = [];
+
+  function connectSSE() {
+    if (es) {
+      try {
+        es.close();
+      } catch (_) {}
+    }
+    const statusEl = $("#live-status");
+    es = new EventSource("/api/events");
+
+    es.onopen = () => {
+      if (statusEl) statusEl.innerHTML = '<span class="text-emerald-400">●</span> ' + tr("connected");
+    };
+    es.onerror = () => {
+      if (statusEl) statusEl.innerHTML = '<span class="text-amber-400">●</span> ' + tr("reconnecting");
+    };
+
+    const handle = (type) => (ev) => {
+      let payload = null;
+      try {
+        payload = JSON.parse(ev.data);
+      } catch (_) {
+        return;
+      }
+      if (type === "job") onJob(payload);
+      else if (type === "log") onLog(payload);
+      else if (type === "metrics") onMetrics(payload);
+      else if (type === "event") onEvent(payload);
+      else if (type === "cluster") onCluster(payload);
+    };
+    ["job", "log", "metrics", "event", "cluster"].forEach((t) => {
+      es.addEventListener(t, handle(t));
+    });
+  }
+
+  function onJob(job) {
+    const status = (job.status || "").toLowerCase();
+    $$(`[data-job-status="${job.id}"]`).forEach((el) => {
+      el.textContent = labelStatus(status);
+      el.className = "badge " + statusClass(status);
+    });
+    $$(`[data-job-progress="${job.id}"]`).forEach((el) => {
+      el.style.width = (job.progress || 0) + "%";
+    });
+    $$(`[data-job-progress-text="${job.id}"]`).forEach((el) => {
+      el.textContent = (job.progress || 0) + "%";
+    });
+    jobStatusHooks.forEach((fn) => fn(job));
+    if (status === "success" || status === "failed") {
+      const key = "notified-" + job.id;
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        if (job.cluster_id && location.pathname.startsWith("/clusters/")) {
+          setTimeout(() => location.reload(), 700);
+        }
+        if (status === "success") toast(job.title + " selesai", "ok");
+        else toast("Gagal: " + job.title + (job.error ? " — " + job.error : ""), "error");
+      }
+    }
+  }
+
+  const logLevelClass = (l) =>
+    l === "ok" || l === "success"
+      ? "text-emerald-400"
+      : l === "warn" || l === "warning"
+      ? "text-amber-400"
+      : l === "error"
+      ? "text-rose-400"
+      : l === "info"
+      ? "text-sky-400"
+      : "text-slate-400";
+  const logLevelLabel = (l) =>
+    l === "ok" || l === "success" ? "OK" : l === "warn" || l === "warning" ? "WARN" : l === "error" ? "ERR" : "INFO";
+
+  function onLog(payload) {
+    const box = document.getElementById("job-log");
+    if (!box || box.dataset.jobId !== payload.job_id) return;
+    const e = payload.entry;
+    if (box.querySelector(`[data-log-seq="${e.seq}"]`)) return;
+    const row = document.createElement("div");
+    row.className = "flex gap-3 py-0.5 font-mono text-xs leading-relaxed";
+    row.dataset.logSeq = e.seq;
+    const t = new Date(e.time);
+    const time = t.toLocaleTimeString("id-ID", { hour12: false });
+    row.innerHTML = `<span class="shrink-0 text-slate-600">${time}</span><span class="w-10 shrink-0 font-semibold ${logLevelClass(
+      e.level
+    )}">${logLevelLabel(e.level)}</span><span class="min-w-0 whitespace-pre-wrap break-words text-slate-300"></span>`;
+    row.lastElementChild.textContent = e.message;
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function onMetrics(items) {
+    if (!Array.isArray(items)) return;
+    items.forEach((m) => {
+      $$(`[data-cluster-qps="${m.id}"]`).forEach((el) => (el.textContent = m.qps));
+      $$(`[data-cluster-lag="${m.id}"]`).forEach((el) => (el.textContent = Number(m.lag || 0).toFixed(1) + "s"));
+      $$(`[data-cluster-conn="${m.id}"]`).forEach((el) => (el.textContent = m.conn));
+      docs(`[data-cluster-status="${m.id}"]`, m);
+      const page = document.getElementById("cluster-page");
+      if (page && page.dataset.clusterId === m.id) {
+        setText('[data-metric="qps"]', m.qps);
+        setText('[data-metric="conn"]', m.conn);
+        setText('[data-metric="lag"]', Number(m.lag || 0).toFixed(1));
+        setText('[data-stat="online"]', m.online);
+      }
+    });
+  }
+
+  function docs(selector, m) {
+    $$(selector).forEach((el) => {
+      const s = (m.status || "").toLowerCase();
+      const badge = el.querySelector(".badge") || el;
+      if (badge.classList.contains("badge")) {
+        badge.className = "badge " + statusClass(s);
+        badge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-current"></span>' + labelStatus(s);
+      }
+    });
+  }
+  function setText(sel, v) {
+    const el = $(sel);
+    if (el) el.textContent = v;
+  }
+
+  function onEvent(ev) {
+    // cukup andalkan reload untuk event detail; di halaman detail tambahkan ke daftar
+    const list = $("#event-list");
+    if (!list || !ev || !ev.message) return;
+    if (location.pathname.startsWith("/clusters/") && !list.querySelector(`[data-event-id="${ev.id}"]`)) {
+      const row = document.createElement("div");
+      row.className = "px-3";
+      row.dataset.eventId = ev.id;
+      const color =
+        ev.severity === "error" ? "bg-rose-400" : ev.severity === "warning" ? "bg-amber-400" : ev.severity === "success" ? "bg-emerald-400" : "bg-sky-400";
+      row.innerHTML = `<div class="flex items-start gap-3 py-3"><span class="mt-1 h-2 w-2 shrink-0 rounded-full ${color}"></span><div class="min-w-0 flex-1"><p class="text-xs leading-relaxed text-slate-300"></p><p class="mt-0.5 text-[11px] text-slate-600">${tr("just_now")}</p></div></div>`;
+      row.querySelector("p").textContent = ev.message;
+      list.prepend(row);
+      while (list.children.length > 12) list.lastElementChild.remove();
+    }
+  }
+
+  function onCluster(p) {
+    if (!p) return;
+    if (p.deleted) {
+      if (location.pathname.startsWith("/clusters/")) setTimeout(() => (location.href = "/clusters"), 500);
+      return;
+    }
+    const s = (p.status || "").toLowerCase();
+    $$(`[data-cluster-status="${p.id}"]`).forEach((el) => {
+      const badge = el.querySelector(".badge") || el;
+      if (badge.classList.contains("badge")) {
+        badge.className = "badge " + statusClass(s);
+        badge.innerHTML = '<span class="h-1.5 w-1.5 rounded-full bg-current"></span>' + labelStatus(s);
+      }
+    });
+  }
+
+  const labelStatus = (s) =>
+    ({
+      healthy: "Healthy",
+      degraded: "Degraded",
+      deploying: "Deploying",
+      offline: "Offline",
+      failed: "Failed",
+      running: "Running",
+      success: "Success",
+      online: "Online",
+    }[s] || s);
+  const statusClass = (s) =>
+    "border-slate-600/50 bg-slate-700/30 text-slate-300" &&
+    ({
+      healthy: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+      success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+      online: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+      degraded: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+      warning: "border-amber-500/30 bg-amber-500/10 text-amber-300",
+      deploying: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+      running: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+      failed: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+      error: "border-rose-500/30 bg-rose-500/10 text-rose-300",
+    }[s] || "border-slate-600/50 bg-slate-700/30 text-slate-300");
+
+  // ------------------------------------------------------------ actions (buttons)
+  function bindActionButtons() {
+    $$("[data-action]").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const action = btn.dataset.action;
+        const cluster = btn.dataset.cluster;
+        const node = btn.dataset.node || "";
+        const labelMap = { start: tr("action_label.start"), stop: tr("action_label.stop"), restart: tr("action_label.restart"), promote: tr("action_label.promote"), rescan: tr("action_label.rescan") };
+        if (action === "promote" || action === "stop" || action === "restart") {
+          const ok = await confirmModal(tr("run_action", labelMap[action] || action), tr("run_action_body"));
+          if (!ok) return;
+        }
+        btn.disabled = true;
+        try {
+          const res = await api("POST", `/api/clusters/${cluster}/actions`, { action, node_id: node });
+          toast(tr("action_started", labelMap[action] || action), "ok");
+          if (res && res.job && res.job.id && action !== "rescan") {
+            sessionStorage.removeItem("notified-" + res.job.id);
+          }
+        } catch (e) {
+          toast(e.message, "error");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ confirm modal
+  function confirmModal(title, body) {
+    return new Promise((resolve) => {
+      const root = $("#modal-root");
+      if (!root) {
+        resolve(true);
+        return;
+      }
+      root.innerHTML = `
+        <div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm" data-backdrop>
+          <div class="card w-full max-w-md p-5">
+            <h3 class="text-sm font-semibold text-white"></h3>
+            <p class="mt-2 text-xs text-slate-400"></p>
+            <div class="mt-5 flex justify-end gap-2">
+              <button class="btn btn-ghost btn-xs" data-cancel>${tr("cancel")}</button>
+              <button class="btn btn-primary btn-xs" data-confirm>${tr("continue")}</button>
+            </div>
+          </div>
+        </div>`;
+      $("h3", root).textContent = title;
+      $("p", root).textContent = body || "";
+      const close = (v) => {
+        root.innerHTML = "";
+        resolve(v);
+      };
+      $("[data-confirm]", root).addEventListener("click", () => close(true));
+      $("[data-cancel]", root).addEventListener("click", () => close(false));
+      $("[data-backdrop]", root).addEventListener("click", (e) => {
+        if (e.target === e.currentTarget) close(false);
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ add node / destroy
+  function bindClusterAdmin() {
+    $$("[data-add-node]").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const cid = btn.dataset.addNode;
+        const root = $("#modal-root");
+        root.innerHTML = `
+          <div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm" data-backdrop>
+            <div class="card w-full max-w-md p-5">
+              <h3 class="text-sm font-semibold text-white">${tr("add_node_title")}</h3>
+              <p class="mt-1 text-xs text-slate-500">${tr("add_node_hint")}</p>
+              <div class="mt-4 space-y-3">
+                <div><label class="label">${tr("node_name")}</label><input class="input" name="node_name" placeholder="db-4"></div>
+                <div><label class="label">${tr("node_host")}</label><input class="input" name="node_host" placeholder="${tr("node_host_ph")}"></div>
+                <div><label class="label">${tr("node_port")}</label><input class="input" name="node_port" value="3306"></div>
+              </div>
+              <p class="mt-3 hidden text-xs text-rose-400" data-error></p>
+              <div class="mt-5 flex justify-end gap-2">
+                <button class="btn btn-ghost btn-xs" data-cancel>${tr("cancel")}</button>
+                <button class="btn btn-primary btn-xs" data-save>${tr("add_node")}</button>
+              </div>
+            </div>
+          </div>`;
+        const close = () => (root.innerHTML = "");
+        $("[data-cancel]", root).addEventListener("click", close);
+        $("[data-backdrop]", root).addEventListener("click", (e) => {
+          if (e.target === e.currentTarget) close();
+        });
+        $("[data-save]", root).addEventListener("click", async () => {
+          const node = {
+            name: $('[name="node_name"]', root).value.trim(),
+            host: $('[name="node_host"]', root).value.trim(),
+            port: parseInt($('[name="node_port"]', root).value, 10) || 3306,
+          };
+          try {
+            await api("POST", `/api/clusters/${cid}/actions`, { action: "add_node", node });
+            close();
+            toast(tr("add_node_started"), "ok");
+            setTimeout(() => location.reload(), 900);
+          } catch (e) {
+            const err = $("[data-error]", root);
+            err.textContent = e.message;
+            err.classList.remove("hidden");
+          }
+        });
+      });
+    });
+
+    $$("[data-destroy]").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const cid = btn.dataset.destroy;
+        const name = btn.dataset.name;
+        const ok = await confirmModal(tr("delete_cluster", name), tr("delete_cluster_body"));
+        if (!ok) return;
+        try {
+          await api("POST", `/api/clusters/${cid}/actions`, { action: "destroy" });
+          toast(tr("deleting_cluster"), "ok");
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ deploy wizard
+  function bindDeploy() {
+    const form = $("#deploy-form");
+    if (!form) return;
+
+    const typeRadios = $$('input[name="type"]', form);
+    const topoRadios = $$('input[name="topology"]', form);
+    const modeRadios = $$('input[name="mode"]', form);
+    const sshPanel = $("#ssh-panel");
+    const nodeList = $("#node-list");
+    const rowTemplate = $("#node-row-template");
+
+    const currentType = () => {
+      const checked = typeRadios.find((r) => r.checked);
+      return checked ? checked.value : "replication";
+    };
+
+    function syncTopology() {
+      const type = currentType();
+      topoRadios.forEach((r) => {
+        const label = r.closest("label");
+        const visible = label && label.dataset.topoFor === type;
+        if (label) label.style.display = visible ? "" : "none";
+        if (label) label.hidden = !visible;
+        if (!visible && r.checked) r.checked = false;
+      });
+      // pilih default bila belum ada yang dipilih
+      const visibleTops = topoRadios.filter((r) => r.closest("label") && !r.closest("label").hidden);
+      if (!visibleTops.some((r) => r.checked) && visibleTops.length) {
+        visibleTops[0].checked = true;
+      }
+    }
+
+    function syncMode() {
+      const checked = modeRadios.find((r) => r.checked);
+      const mode = checked ? checked.value : "sandbox";
+      if (sshPanel) sshPanel.hidden = mode !== "ssh";
+      // tampilkan field SSH juga di sandbox? sembunyikan.
+    }
+
+    typeRadios.forEach((r) => r.addEventListener("change", syncTopology));
+    modeRadios.forEach((r) => r.addEventListener("change", syncMode));
+
+    $("#add-node-row")?.addEventListener("click", () => {
+      const rows = $$("#node-list > div");
+      if (rows.length >= 9) {
+        toast(tr("max_nodes"), "warn");
+        return;
+      }
+      const frag = rowTemplate.content.cloneNode(true);
+      const n = rows.length + 1;
+      const nameInput = $('[name="node_name"]', frag);
+      if (nameInput) nameInput.value = "db-" + n;
+      nodeList.appendChild(frag);
+    });
+
+    nodeList?.addEventListener("click", (e) => {
+      const rm = e.target.closest("[data-remove-node]");
+      if (!rm) return;
+      const rows = $$("#node-list > div");
+      if (rows.length <= 1) {
+        toast(tr("min_nodes"), "warn");
+        return;
+      }
+      rm.closest("div").remove();
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = $("#deploy-error");
+      err.classList.add("hidden");
+      const submit = $("#deploy-submit");
+      submit.disabled = true;
+
+      const nodes = $$("#node-list > div").map((row) => ({
+        name: ($('[name="node_name"]', row).value || "").trim(),
+        host: ($('[name="node_host"]', row).value || "").trim(),
+        port: parseInt($('[name="node_port"]', row).value, 10) || 3306,
+      }));
+
+      const payload = {
+        name: ($("#cluster-name").value || "").trim().toLowerCase(),
+        type: currentType(),
+        topology: (topoRadios.find((r) => r.checked) || {}).value || "",
+        version: $("#cluster-version").value,
+        mode: ((modeRadios.find((r) => r.checked) || {}).value) || "sandbox",
+        repl_user: ($("#repl-user").value || "repl").trim(),
+        repl_password: ($("#repl-pass").value || "").trim(),
+        root_password: ($("#root-pass") ? $("#root-pass").value : "") || "",
+        nodes,
+        ssh: {
+          user: ($("#ssh-user") ? $("#ssh-user").value : "").trim(),
+          port: parseInt($("#ssh-port") ? $("#ssh-port").value : "22", 10) || 22,
+          password: $("#ssh-pass") ? $("#ssh-pass").value : "",
+          key_path: $("#ssh-key") ? $("#ssh-key").value.trim() : "",
+        },
+      };
+
+      try {
+        const res = await api("POST", "/api/clusters", payload);
+        const jobId = res.job && res.job.id;
+        if (jobId) sessionStorage.removeItem("notified-" + jobId);
+        const clusterId = res.cluster && res.cluster.id;
+        toast(tr("deploy_started"), "ok");
+        setTimeout(() => {
+          if (clusterId) location.href = "/clusters/" + clusterId;
+          else if (jobId) location.href = "/jobs/" + jobId;
+        }, 600);
+      } catch (e2) {
+        err.textContent = e2.message;
+        err.classList.remove("hidden");
+        submit.disabled = false;
+      }
+    });
+
+    syncTopology();
+    syncMode();
+  }
+
+  // ------------------------------------------------------------ settings
+  function bindSettings() {
+    const form = $("#settings-form");
+    if (!form) return;
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const themeRadio = form.querySelector('input[name="theme"]:checked');
+        await api("PUT", "/api/settings", {
+          mode: $("#set-mode").value,
+          default_version: $("#set-version").value,
+          theme: themeRadio ? themeRadio.value : undefined,
+          ssh: {
+            user: $("#set-ssh-user").value.trim(),
+            port: parseInt($("#set-ssh-port").value, 10) || 22,
+            password: $("#set-ssh-pass").value,
+            key_path: $("#set-ssh-key").value.trim(),
+          },
+        });
+        const msg = $("#settings-msg");
+        msg.classList.remove("hidden");
+        setTimeout(() => msg.classList.add("hidden"), 2500);
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  }
+
+  // ------------------------------------------------------------ jobs page live
+  function bindJobs() {
+    const log = document.getElementById("job-log");
+    if (log && log.dataset.jobStatus === "running") {
+      jobStatusHooks.push((job) => {
+        if (job.id === log.dataset.jobId && (job.status === "success" || job.status === "failed")) {
+          setTimeout(() => location.reload(), 600);
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ init
+  document.addEventListener("DOMContentLoaded", () => {
+    bindActionButtons();
+    bindClusterAdmin();
+    bindDeploy();
+    bindSettings();
+    bindJobs();
+    connectSSE();
+  });
+
+  window.ClusterMaster = { api, toast, tr };
+})();

@@ -1,0 +1,80 @@
+{{define "jobs"}}
+<div class="grid gap-5 lg:grid-cols-[22rem_1fr]">
+  <section class="card h-fit">
+    <div class="border-b border-white/5 px-4 py-3">
+      <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "jobs.title"}}</h2>
+      <p class="mt-0.5 text-[11px] text-slate-500">{{t "jobs.count" (len .Jobs)}}</p>
+    </div>
+    <div class="max-h-[70vh] divide-y divide-white/5 overflow-y-auto scroll-thin">
+      {{range .Jobs}}
+        <a href="/jobs/{{.ID}}" class="block px-4 py-3 hover:bg-white/[0.02] {{if eq .ID $.SelectedJobID}}bg-cyan-500/[0.06]{{end}}" data-job-item="{{.ID}}">
+          <div class="flex items-center justify-between gap-2">
+            <span class="truncate text-xs font-medium text-slate-200">{{.Title}}</span>
+            <span class="badge {{statusClass .Status}}" data-job-status="{{.ID}}">{{statusLabel .Status}}</span>
+          </div>
+          <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
+            <span>{{.ClusterName}}</span>
+            <span>{{timeAgo .StartedAt}}</span>
+          </div>
+          <div class="mt-2 h-1 overflow-hidden rounded-full bg-white/5">
+            <div class="h-full rounded-full bg-cyan-400/80 transition-all" style="width: {{.Progress}}%" data-job-progress="{{.ID}}"></div>
+          </div>
+        </a>
+      {{else}}
+        <p class="px-4 py-10 text-center text-xs text-slate-500">{{t "jobs.empty"}}</p>
+      {{end}}
+    </div>
+  </section>
+
+  <section class="card min-w-0">
+    {{if .SelectedJob}}
+      <div class="flex flex-wrap items-start justify-between gap-3 border-b border-white/5 px-5 py-4">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h2 class="truncate text-base font-semibold tracking-tight text-white">{{.SelectedJob.Title}}</h2>
+            <span class="badge {{statusClass .SelectedJob.Status}}" data-job-status="{{.SelectedJob.ID}}">{{statusLabel .SelectedJob.Status}}</span>
+          </div>
+          <p class="mt-1 text-xs text-slate-500">
+            <a href="/clusters/{{.SelectedJob.ClusterID}}" class="text-cyan-400 hover:text-cyan-300">{{.SelectedJob.ClusterName}}</a>
+            · {{actionLabel .SelectedJob.Action}}
+            · {{t "jobs.started"}} {{.SelectedJob.StartedAt.Format "02 Jan 2006 15:04:05"}}
+            {{if .SelectedJob.FinishedAt}}· {{t "jobs.finished"}} {{.SelectedJob.FinishedAt.Format "15:04:05"}}{{end}}
+          </p>
+        </div>
+        <div class="w-full sm:w-56">
+          <div class="mb-1 flex justify-between text-[11px] text-slate-500">
+            <span>{{t "jobs.progress"}}</span>
+            <span data-job-progress-text="{{.SelectedJob.ID}}">{{.SelectedJob.Progress}}%</span>
+          </div>
+          <div class="h-1.5 overflow-hidden rounded-full bg-white/5">
+            <div class="h-full rounded-full bg-cyan-400 transition-all" style="width: {{.SelectedJob.Progress}}%" data-job-progress="{{.SelectedJob.ID}}"></div>
+          </div>
+        </div>
+      </div>
+      {{if .SelectedJob.Error}}
+        <div class="mx-5 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">{{.SelectedJob.Error}}</div>
+      {{end}}
+      <div class="p-5">
+        <div class="overflow-hidden rounded-xl border border-white/8 bg-ink-950/80">
+          <div class="max-h-[62vh] overflow-y-auto scroll-thin p-4" id="job-log" data-job-id="{{.SelectedJob.ID}}" data-job-status="{{.SelectedJob.Status}}">
+            {{range .SelectedJob.Logs}}
+              <div class="flex gap-3 py-0.5 font-mono text-xs leading-relaxed" data-log-seq="{{.Seq}}">
+                <span class="shrink-0 text-slate-600">{{.Time.Format "15:04:05"}}</span>
+                <span class="w-10 shrink-0 font-semibold {{logLevelClass .Level}}">{{logLevelLabel .Level}}</span>
+                <span class="min-w-0 whitespace-pre-wrap break-words text-slate-300">{{.Message}}</span>
+              </div>
+            {{else}}
+              <p class="text-xs text-slate-500">{{t "jobs.no_logs"}}</p>
+            {{end}}
+          </div>
+        </div>
+      </div>
+    {{else}}
+      <div class="px-6 py-16 text-center">
+        <p class="text-sm font-medium text-slate-300">{{t "jobs.select_job"}}</p>
+        <p class="mt-1 text-xs text-slate-500">{{t "jobs.select_job_hint"}}</p>
+      </div>
+    {{end}}
+  </section>
+</div>
+{{end}}

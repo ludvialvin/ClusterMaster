@@ -1,0 +1,53 @@
+{{define "cluster-badge"}}
+<span class="badge {{statusClass .Status}}">
+  <span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{statusLabel .Status}}
+</span>
+{{end}}
+
+{{define "type-badge"}}
+<span class="badge border-violet-500/30 bg-violet-500/10 text-violet-300">{{typeLabel .Type}}</span>
+{{end}}
+
+{{define "node-status-dot"}}
+<span class="inline-block h-2 w-2 shrink-0 rounded-full {{if eq .Status "online"}}bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]{{else if eq .Status "deploying"}}bg-sky-400{{else if eq .Status "recovering"}}bg-amber-400{{else}}bg-rose-400/70{{end}}"></span>
+{{end}}
+
+{{define "sparkline"}}
+<svg viewBox="0 0 100 28" preserveAspectRatio="none" class="h-8 w-full overflow-visible">
+  <defs>
+    <linearGradient id="spark-{{.ID}}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="{{.Color}}" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="{{.Color}}" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="{{.FillPath}}" fill="url(#spark-{{.ID}})"/>
+  <path d="{{.LinePath}}" fill="none" stroke="{{.Color}}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+</svg>
+{{end}}
+
+{{define "empty-state"}}
+<div class="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+  <span class="grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-white/5 text-slate-500">
+    <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8"/><path d="M4.5 5.5v6c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-6"/><path d="M4.5 11.5v6c0 1.55 3.36 2.8 7.5 2.8s7.5-1.25 7.5-2.8v-6"/></svg>
+  </span>
+  <div>
+    <p class="text-sm font-medium text-slate-200">{{.Title}}</p>
+    <p class="mt-1 max-w-sm text-xs text-slate-500">{{.Body}}</p>
+  </div>
+  {{if .Href}}<a href="{{.Href}}" class="btn btn-primary btn-xs mt-1">{{.Action}}</a>{{end}}
+</div>
+{{end}}
+
+{{define "event-row"}}
+<div class="flex items-start gap-3 py-3">
+  <span class="mt-1 h-2 w-2 shrink-0 rounded-full {{if eq .Severity "success"}}bg-emerald-400{{else if eq .Severity "warning"}}bg-amber-400{{else if eq .Severity "error"}}bg-rose-400{{else}}bg-sky-400{{end}}"></span>
+  <div class="min-w-0 flex-1">
+    <p class="text-xs leading-relaxed text-slate-300">{{.Message}}</p>
+    <p class="mt-0.5 text-[11px] text-slate-600">
+      {{timeAgo .Time}}
+      {{if .ClusterName}}· <a href="/clusters/{{.ClusterID}}" class="text-slate-500 hover:text-cyan-300">{{.ClusterName}}</a>{{end}}
+      {{if .NodeName}}· <span class="text-slate-500">{{.NodeName}}</span>{{end}}
+    </p>
+  </div>
+</div>
+{{end}}
