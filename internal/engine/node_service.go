@@ -359,6 +359,13 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 	nodeIDResolved := nd.ID
 	e.mu.Unlock()
 
+	// Batch: beberapa pernyataan dipisah titik koma dijalankan berurutan.
+	// Bila ada yang gagal, hasil tetap dikembalikan untuk yang sudah jalan
+	// lewat error yang menyertakan pesannya.
+	if isBatch(statement) {
+		return e.runBatchQuery(clusterID, clusterName, nodeIDResolved, nodeName, mode, spec, statement)
+	}
+
 	res, err := e.provisionerFor(mode).RunQuery(e.ctx, spec, statement)
 	if err != nil {
 		e.queryLog.Add(model.QueryHistoryItem{
@@ -388,6 +395,44 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 // QueryHistory mengembalikan riwayat query console (terbaru dulu).
 func (e *Engine) QueryHistory(limit int) []model.QueryHistoryItem {
 	return e.queryLog.List(limit)
+}
+
+// runBatchQuery menjalankan beberapa pernyataan SQL secara berurutan pada satu
+// node lalu menggabungkan hasilnya. Bila salah satu gagal, pernyataan
+// berikutnya tidak dijalankan dan hasil yang sudah ada dikembalikan bersama
+// error.
+func (e *Engine) runBatchQuery(clusterID, clusterName, nodeID, nodeName, mode string, spec NodeSpec, statement string) (*model.QueryResult, error) {
+	stmts := splitStatements(statement)
+	if len(stmts) == 0 {
+		return nil, e.errT("err.sql_empty")
+	}
+	prov := e.provisionerFor(mode)
+	results := make([]*model.QueryResult, 0, len(stmts))
+	for i, s := range stmts {
+		res, err := prov.RunQuery(e.ctx, spec, s)
+		if err != nil {
+			// Catat kegagalan lalu kembalikan hasil parsial + error.
+			e.queryLog.Add(model.QueryHistoryItem{
+				ClusterID: clusterID, ClusterName: clusterName,
+				NodeID: nodeID, NodeName: nodeName,
+				Statement: s, Success: false, Error: err.Error(), At: time.Now(),
+			})
+			if len(results) > 0 {
+				out := batchResult(results)
+				return out, e.errfT("err.sql_batch_failed", i+1, len(stmts), err.Error())
+			}
+			return nil, err
+		}
+		results = append(results, res)
+		e.queryLog.Add(model.QueryHistoryItem{
+			ClusterID: clusterID, ClusterName: clusterName,
+			NodeID: res.NodeID, NodeName: res.NodeName,
+			Statement: s, Kind: res.Kind, Success: true,
+			RowCount: res.RowCount, Affected: res.Affected,
+			DurationMS: res.DurationMS, At: time.Now(),
+		})
+	}
+	return batchResult(results), nil
 }
 
 // ClearQueryHistory mengosongkan riwayat query console.

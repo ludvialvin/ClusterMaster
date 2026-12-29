@@ -1,6 +1,26 @@
 {{define "deploy"}}
 <div class="mx-auto max-w-4xl">
   <form id="deploy-form" class="space-y-5" autocomplete="off">
+    {{if .Templates}}
+    <section class="card p-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <label class="label !mb-0" for="deploy-template">{{t "deploy.template.label"}}</label>
+        <select class="input !w-auto !py-1.5 text-xs" id="deploy-template" data-template-picker>
+          <option value="">{{t "deploy.template.none"}}</option>
+          {{range .Templates}}
+            <option value="{{.ID}}" {{if and $.SelectedTemplate (eq $.SelectedTemplate.ID .ID)}}selected{{end}}>
+              {{.Name}} ({{typeLabel .Type}} · {{topologyLabel .Topology}} · {{.NodeCount}} node)
+            </option>
+          {{end}}
+        </select>
+        {{if .SelectedTemplate}}
+          <span class="text-[11px] text-emerald-300">{{t "deploy.template.applied" .SelectedTemplate.Name}}</span>
+        {{end}}
+        <span class="ml-auto text-[11px] text-slate-500">{{t "deploy.template.hint"}}</span>
+      </div>
+    </section>
+    {{end}}
+
     <!-- Step 1: tipe & topologi -->
     <section class="card p-5 sm:p-6">
       <div class="flex items-center gap-2">

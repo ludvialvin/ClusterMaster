@@ -448,10 +448,14 @@ func (e *Engine) RestoreBackup(backupID, clusterID string) (*model.Job, error) {
 		defer e.wg.Done()
 		log := e.logger(job.ID)
 		e.jobLog(job.ID, "info", "log.restore.start", bCopy.FileName, model.HumanSize(bCopy.SizeBytes))
-		local, err := restoreFromTarget(t, bCopy.Location)
+		local, err := restoreFromTarget(t, bCopy.Location, log)
 		if err != nil {
 			e.failJob(job.ID, "%v", err)
 			return
+		}
+		// File unduhan sementara (S3/SFTP) dihapus setelah restore selesai.
+		if local != bCopy.Location && strings.HasPrefix(local, os.TempDir()) {
+			defer os.Remove(local)
 		}
 		cl := e.GetCluster(clusterID)
 		if cl == nil {
@@ -497,9 +501,10 @@ func fileSHA256(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// CleanupBackups menghapus catatan backup lama berdasarkan retensi jadwal.
+// cleanupForScheduleLocked menghapus catatan backup lama berdasarkan aturan
+// retensi jadwal: jumlah terakhir (`keep_last`) dan umur (`retention_days`).
 func (e *Engine) cleanupForScheduleLocked(s *model.BackupSchedule) {
-	if s.KeepLast <= 0 {
+	if s.KeepLast <= 0 && s.RetentionDays <= 0 {
 		return
 	}
 	var owned []*model.Backup
@@ -508,13 +513,32 @@ func (e *Engine) cleanupForScheduleLocked(s *model.BackupSchedule) {
 			owned = append(owned, b)
 		}
 	}
-	sort.Slice(owned, func(i, j int) bool { return owned[i].StartedAt.After(owned[j].StartedAt) })
-	if len(owned) <= s.KeepLast {
+	if len(owned) == 0 {
 		return
 	}
+	sort.Slice(owned, func(i, j int) bool { return owned[i].StartedAt.After(owned[j].StartedAt) })
+
 	drop := map[string]bool{}
-	for _, b := range owned[s.KeepLast:] {
-		drop[b.ID] = true
+
+	// Aturan jumlah: sisakan N backup terbaru.
+	if s.KeepLast > 0 && len(owned) > s.KeepLast {
+		for _, b := range owned[s.KeepLast:] {
+			drop[b.ID] = true
+		}
+	}
+
+	// Aturan umur: hapus backup yang lebih tua dari retention_days.
+	if s.RetentionDays > 0 {
+		cutoff := time.Now().AddDate(0, 0, -s.RetentionDays)
+		for _, b := range owned {
+			if b.StartedAt.Before(cutoff) {
+				drop[b.ID] = true
+			}
+		}
+	}
+
+	if len(drop) == 0 {
+		return
 	}
 	kept := e.st.Backups[:0]
 	for _, b := range e.st.Backups {
@@ -538,6 +562,10 @@ type ScheduleInput struct {
 	Databases   []string `json:"databases"`
 	Compression string   `json:"compression"`
 	KeepLast    int      `json:"keep_last"`
+	// Timezone adalah nama zona IANA (mis. "Asia/Jakarta"). Kosong = zona server.
+	Timezone string `json:"timezone,omitempty"`
+	// RetentionDays menghapus backup yang lebih tua dari N hari (0 = nonaktif).
+	RetentionDays int `json:"retention_days,omitempty"`
 }
 
 // ListSchedules mengembalikan jadwal (opsional per cluster).
@@ -598,14 +626,23 @@ func (e *Engine) CreateSchedule(clusterID string, in ScheduleInput) (*model.Back
 	if in.KeepLast < 0 {
 		return nil, e.errT("err.keep_last_negative")
 	}
+	if in.RetentionDays < 0 {
+		return nil, e.errT("err.retention_negative")
+	}
+	tz := strings.TrimSpace(in.Timezone)
+	if !validTimezone(tz) {
+		return nil, e.errfT("err.timezone_invalid", tz)
+	}
 	now := time.Now()
 	s := &model.BackupSchedule{
 		ID: newID("sch"), ClusterID: clusterID, TargetID: in.TargetID, Name: name,
 		Cron: cron, Enabled: in.Enabled, Databases: in.Databases,
-		Compression: in.Compression, KeepLast: in.KeepLast,
+		Compression: in.Compression, KeepLast: in.KeepLast, RetentionDays: in.RetentionDays,
+		Timezone:  tz,
 		CreatedAt: now, UpdatedAt: now,
 	}
-	if next, err := nextCronTime(cron, now); err == nil {
+	loc := scheduleLocation(s)
+	if next, err := nextCronTimeIn(cron, now, loc); err == nil {
 		s.NextRunAt = &next
 	}
 	e.st.Schedules = append(e.st.Schedules, s)
@@ -642,8 +679,19 @@ func (e *Engine) UpdateSchedule(id string, in ScheduleInput) (*model.BackupSched
 		s.Compression = in.Compression
 	}
 	s.KeepLast = in.KeepLast
+	if in.RetentionDays < 0 {
+		return nil, e.errT("err.retention_negative")
+	}
+	s.RetentionDays = in.RetentionDays
+	if strings.TrimSpace(in.Timezone) != "" {
+		tz := strings.TrimSpace(in.Timezone)
+		if !validTimezone(tz) {
+			return nil, e.errfT("err.timezone_invalid", tz)
+		}
+		s.Timezone = tz
+	}
 	s.UpdatedAt = time.Now()
-	if next, err := nextCronTime(s.Cron, time.Now()); err == nil {
+	if next, err := nextCronTimeIn(s.Cron, time.Now(), scheduleLocation(s)); err == nil {
 		s.NextRunAt = &next
 	}
 	e.saveLocked()
@@ -723,7 +771,7 @@ func (e *Engine) runDueSchedules() {
 		if busy {
 			continue
 		}
-		next, err := nextCronTime(s.Cron, now)
+		next, err := nextCronTimeIn(s.Cron, now, scheduleLocation(s))
 		if err != nil {
 			continue
 		}
@@ -770,7 +818,7 @@ func (e *Engine) triggerScheduledBackup(scheduleID, clusterID, targetID string, 
 	s.LastRunAt = &now
 	s.LastBackupID = b.ID
 	s.LastStatus = model.BackupRunning
-	if next, err := nextCronTime(s.Cron, now); err == nil {
+	if next, err := nextCronTimeIn(s.Cron, now, scheduleLocation(s)); err == nil {
 		s.NextRunAt = &next
 	}
 	e.cleanupForScheduleLocked(s)
@@ -984,4 +1032,37 @@ func padLeft(s string) string {
 		return "0" + s
 	}
 	return s
+}
+
+// scheduleLocation mengembalikan lokasi waktu untuk sebuah jadwal.
+// Bila Timezone kosong atau tidak valid, zona waktu server (UTC/ lokal) dipakai
+// agar jadwal lama tetap berjalan.
+func scheduleLocation(s *model.BackupSchedule) *time.Location {
+	if s == nil || strings.TrimSpace(s.Timezone) == "" {
+		return time.Local
+	}
+	loc, err := time.LoadLocation(strings.TrimSpace(s.Timezone))
+	if err != nil {
+		return time.Local
+	}
+	return loc
+}
+
+// nextCronTimeIn menghitung waktu berikutnya pada zona waktu tertentu.
+// Nilai `after` dikonversi ke lokasi jadwal sebelum ekspresi dievaluasi.
+func nextCronTimeIn(expr string, after time.Time, loc *time.Location) (time.Time, error) {
+	if loc == nil {
+		loc = time.Local
+	}
+	return nextCronTime(expr, after.In(loc))
+}
+
+// validTimezone melaporkan apakah nama zona IANA dikenali.
+func validTimezone(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return true
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
 }

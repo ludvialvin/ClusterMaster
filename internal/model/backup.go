@@ -88,17 +88,22 @@ func (t *BackupTarget) Describe() string {
 
 // BackupSchedule adalah jadwal backup berulang untuk sebuah cluster.
 type BackupSchedule struct {
-	ID          string    `json:"id"`
-	ClusterID   string    `json:"cluster_id"`
-	TargetID    string    `json:"target_id"`
-	Name        string    `json:"name"`
-	Cron        string    `json:"cron"`
-	Enabled     bool      `json:"enabled"`
-	Databases   []string  `json:"databases,omitempty"` // kosong = semua database user
-	Compression string    `json:"compression"`         // gzip | none
-	KeepLast    int       `json:"keep_last"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string   `json:"id"`
+	ClusterID   string   `json:"cluster_id"`
+	TargetID    string   `json:"target_id"`
+	Name        string   `json:"name"`
+	Cron        string   `json:"cron"`
+	Enabled     bool     `json:"enabled"`
+	Databases   []string `json:"databases,omitempty"` // kosong = semua database user
+	Compression string   `json:"compression"`         // gzip | none
+	KeepLast    int      `json:"keep_last"`
+	// RetentionDays menghapus backup yang lebih tua dari N hari. 0 = nonaktif.
+	RetentionDays int `json:"retention_days,omitempty"`
+	// Timezone adalah nama zona IANA (mis. "Asia/Jakarta") tempat ekspresi cron
+	// dievaluasi. Kosong berarti mengikuti zona waktu server.
+	Timezone  string    `json:"timezone,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 
 	LastRunAt    *time.Time `json:"last_run_at,omitempty"`
 	LastStatus   string     `json:"last_status,omitempty"`

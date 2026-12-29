@@ -66,13 +66,19 @@ func copyFile(src, dst string) error {
 }
 
 // restoreFromTarget menyiapkan file lokal dari target untuk proses restore.
-func restoreFromTarget(t *model.BackupTarget, location string) (string, error) {
+// Untuk target S3 dan SFTP, file diunduh ke berkas sementara yang harus
+// dihapus pemanggil setelah restore selesai.
+func restoreFromTarget(t *model.BackupTarget, location string, log LogFn) (string, error) {
 	switch t.Type {
 	case model.BackupTargetLocal, model.BackupTargetNFS:
 		if _, err := os.Stat(location); err != nil {
 			return "", wrapErr("err.backup_file_missing", location, err)
 		}
 		return location, nil
+	case model.BackupTargetS3:
+		return s3Download(t, location, log)
+	case model.BackupTargetSFTP:
+		return sftpDownload(t, location, log)
 	default:
 		return "", errors.New(msg("err.restore_target_unsupported", model.TargetLabel(i18n.Default, t.Type)))
 	}

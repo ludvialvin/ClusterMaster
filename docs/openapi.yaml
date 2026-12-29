@@ -54,6 +54,73 @@ paths:
         "503":
           description: Belum siap (engine/state tidak tersedia)
 
+  /metrics:
+    get:
+      tags: [Health]
+      summary: Prometheus metrics
+      description: Format exposition Prometheus (text/plain; version=0.0.4).
+      responses:
+        "200":
+          description: Metrik cluster, node, backup, dan job
+          content:
+            text/plain:
+              schema: { type: string }
+
+  /api/templates:
+    get:
+      tags: [Clusters]
+      summary: Daftar template deploy
+      responses:
+        "200":
+          description: Daftar template
+    post:
+      tags: [Clusters]
+      summary: Buat template deploy
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TemplateInput" }
+      responses:
+        "201":
+          description: Template dibuat
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /api/templates/{id}:
+    get:
+      tags: [Clusters]
+      summary: Ambil satu template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Template
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Clusters]
+      summary: Ubah template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Template diperbarui
+    delete:
+      tags: [Clusters]
+      summary: Hapus template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Template dihapus
+
   /api/settings:
     get:
       tags: [Settings]
@@ -83,6 +150,14 @@ paths:
                 theme: { type: string, enum: [system, dark, light] }
                 language: { type: string, enum: [en, id] }
                 ssh: { $ref: "#/components/schemas/SSHConfig" }
+                webhook:
+                  type: object
+                  description: Konfigurasi notifikasi webhook
+                  properties:
+                    url: { type: string }
+                    format: { type: string, enum: [generic, slack, discord] }
+                    enabled: { type: boolean }
+                    only_error: { type: boolean }
       responses:
         "200":
           description: Pengaturan baru
@@ -264,7 +339,7 @@ paths:
               required: [statement]
               properties:
                 node_id: { type: string, description: "Kosongkan untuk memakai primary" }
-                statement: { type: string, example: "SELECT 1" }
+                statement: { type: string, description: "Satu pernyataan atau beberapa dipisah titik koma (batch)", example: "SELECT 1" }
       responses:
         "200":
           description: Hasil query
@@ -476,6 +551,28 @@ paths:
       summary: Buat jadwal backup
       parameters:
         - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                target_id: { type: string }
+                cron: { type: string, example: "0 2 * * *" }
+                enabled: { type: boolean }
+                databases:
+                  type: array
+                  items: { type: string }
+                compression: { type: string, enum: [gzip, none] }
+                keep_last: { type: integer }
+                retention_days:
+                  type: integer
+                  description: Hapus backup lebih tua dari N hari (0 = nonaktif).
+                timezone:
+                  type: string
+                  description: Nama zona IANA (mis. Asia/Jakarta). Kosong = zona waktu server.
       responses:
         "201":
           description: Jadwal dibuat
@@ -582,6 +679,19 @@ components:
         name: { type: string, example: db-1 }
         host: { type: string }
         port: { type: integer }
+    TemplateInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: prod-3node }
+        type: { type: string, enum: [replication, group_replication] }
+        topology: { type: string, example: single-primary }
+        version: { type: string, example: "8.4" }
+        mode: { type: string, enum: [sandbox, ssh] }
+        node_names:
+          type: array
+          items: { type: string }
+
     Cluster:
       type: object
       properties:

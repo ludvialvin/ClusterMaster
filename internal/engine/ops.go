@@ -471,7 +471,8 @@ func (e *Engine) logger(jobID string) LogFn {
 // ---------------------------------------------------------------- actions
 
 var validActions = map[string]bool{
-	"start": true, "stop": true, "restart": true, "promote": true, "rescan": true, "add_node": true, "destroy": true,
+	"start": true, "stop": true, "restart": true, "promote": true, "rescan": true,
+	"add_node": true, "remove_node": true, "destroy": true,
 }
 
 // Action menjalankan aksi pada cluster dan mengembalikan job yang dibuat.
@@ -519,6 +520,29 @@ func (e *Engine) Action(clusterID string, req ActionRequest) (*model.Job, error)
 		}
 	case "rescan":
 		title = e.tr("job.title.rescan")
+	case "remove_node":
+		nd, _ = e.findNodeLocked(c, req.NodeID)
+		if nd == nil {
+			e.mu.Unlock()
+			return nil, e.errT("err.node_not_found")
+		}
+		if len(c.Nodes) <= 1 {
+			e.mu.Unlock()
+			return nil, e.errT("err.node_last")
+		}
+		// Primary tidak boleh dihapus tanpa switchover lebih dulu.
+		if p := c.PrimaryNode(); p != nil && p.ID == nd.ID {
+			e.mu.Unlock()
+			return nil, e.errT("err.node_is_primary")
+		}
+		// Group replication butuh kuorum: jangan turunkan di bawah 3 anggota
+		// agar group tetap dapat memilih primary.
+		if c.IsGroupReplication() && len(c.Nodes)-1 < 3 {
+			e.mu.Unlock()
+			return nil, e.errT("err.gr_needs_three_nodes")
+		}
+		title = e.tr("job.title.remove_node", nd.Name)
+		target = nd.ID
 	case "add_node":
 		if len(c.Nodes) >= maxNodes {
 			e.mu.Unlock()
@@ -614,6 +638,10 @@ func (e *Engine) runAction(jobID, clusterID string, req ActionRequest) {
 	switch req.Action {
 	case "add_node":
 		if err := e.runAddNode(jobID, clusterID, prov); err != nil {
+			e.abortAction(jobID, clusterID, err)
+		}
+	case "remove_node":
+		if err := e.runRemoveNode(jobID, clusterID, prov, req); err != nil {
 			e.abortAction(jobID, clusterID, err)
 		}
 	default:
@@ -905,6 +933,73 @@ func (e *Engine) runAddNode(jobID, clusterID string, prov Provisioner) error {
 		}
 	}
 	return nil
+}
+
+// runRemoveNode menghentikan satu node lalu menghapusnya dari cluster.
+// Node dihapus dari state setelah service-nya berhenti.
+func (e *Engine) runRemoveNode(jobID, clusterID string, prov Provisioner, req ActionRequest) error {
+	c := e.GetCluster(clusterID)
+	if c == nil {
+		return e.errT("err.cluster_not_found")
+	}
+	nd, idx := e.findNodeByID(c, req.NodeID)
+	if nd == nil {
+		return e.errT("err.node_not_found")
+	}
+	log := e.logger(jobID)
+
+	if nd.Status == model.NodeOnline {
+		e.jobLog(jobID, "info", "log.removenode.stopping", nd.Name)
+		if err := prov.StopNode(e.ctx, specForNode(c, nd, idx), log); err != nil {
+			// Node yang mati tetap boleh dilepas dari cluster; catat peringatan.
+			e.jobLog(jobID, "warn", "log.removenode.stop_failed", nd.Name, err)
+		}
+	}
+
+	e.mu.Lock()
+	cl := e.findClusterLocked(clusterID)
+	if cl == nil {
+		e.mu.Unlock()
+		return e.errT("err.cluster_not_found")
+	}
+	removed := false
+	for i, x := range cl.Nodes {
+		if x.ID == req.NodeID {
+			cl.Nodes = append(cl.Nodes[:i], cl.Nodes[i+1:]...)
+			removed = true
+			break
+		}
+	}
+	if removed {
+		if cl.PrimaryNodeID == req.NodeID {
+			cl.PrimaryNodeID = ""
+		}
+		if e.sandbox != nil {
+			e.sandbox.st.DelNode(req.NodeID)
+		}
+		cl.UpdatedAt = time.Now()
+		e.computeStatusLocked(cl)
+		e.eventLocked(cl, nil, model.SeverityInfo, e.tr("event.node.removed", nd.Name))
+		e.saveLocked()
+	}
+	e.mu.Unlock()
+
+	if !removed {
+		return e.errT("err.node_not_found")
+	}
+	e.broadcast("cluster", summarizeCluster(cl))
+	e.jobLog(jobID, "ok", "log.removenode.done", nd.Name)
+	return nil
+}
+
+// findNodeByID mencari node pada salinan cluster.
+func (e *Engine) findNodeByID(c *model.Cluster, nodeID string) (*model.Node, int) {
+	for i, nd := range c.Nodes {
+		if nd.ID == nodeID {
+			return nd, i
+		}
+	}
+	return nil, -1
 }
 
 // runDestroy menghentikan node lalu menghapus cluster dari state.

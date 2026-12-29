@@ -90,6 +90,15 @@ func (s *Server) apiRunQuery(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.eng.ExecuteQuery(r.PathValue("id"), in.NodeID, in.Statement)
 	if err != nil {
+		// Batch yang gagal di tengah tetap mengembalikan hasil parsial agar
+		// pengguna melihat pernyataan mana yang sudah berhasil.
+		if res != nil {
+			writeJSON(w, errorStatus(err), map[string]any{
+				"error":  err.Error(),
+				"result": res,
+			})
+			return
+		}
 		writeError(w, errorStatus(err), err)
 		return
 	}

@@ -49,17 +49,21 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
       satu klik promote.
 - [ ] **Upgrade versi MySQL** — rolling upgrade node demi node dengan health check.
 - [ ] **`xtrabackup` / physical backup** — untuk dataset besar (saat ini `mysqldump` logis).
-- [ ] **Restore dari S3/SFTP** — unduh objek lalu pulihkan; saat ini restore hanya local/NFS.
-- [ ] **Enkripsi backup & retensi berbasis umur** — GPG/age, hapus otomatis setelah N hari.
+- [x] **Restore dari S3/SFTP** — objek diunduh ke file sementara lalu dipulihkan; file
+      sementara dihapus setelah restore selesai.
+- [~] **Enkripsi backup & retensi berbasis umur** — retensi berbasis umur selesai
+      (`retention_days` per jadwal). Enkripsi GPG/age belum diimplementasikan.
 - [ ] **PITR (point-in-time recovery)** — simpan binlog bersama backup.
 - [ ] **Konfigurasi lanjutan per cluster** — parameter MySQL tambahan, port dasar, port GR.
-- [ ] **Hapus node individual** (saat ini hanya tambah node dan hapus cluster).
+- [x] **Hapus node individual** — aksi `remove_node` dengan penjagaan (bukan primary,
+      bukan node terakhir, group replication tidak turun di bawah kuorum 3 node).
 
 ## P2 — Pengalaman pengguna & observabilitas
 
-- [ ] **Log viewer lebih kaya** — filter level, pencarian, copy, unduh log job.
-- [ ] **Notifikasi eksternal** — webhook (Slack/Discord), email, atau alert saat cluster
-      degraded/offline/failover serta saat backup gagal.
+- [x] **Log viewer lebih kaya** — filter level, pencarian teks, penghitung baris, salin ke
+      clipboard, dan unduh log (JSON) di halaman job.
+- [~] **Notifikasi eksternal** — webhook selesai (format generic/Slack/Discord, filter
+      `only_error`, diisi lewat Settings); email/lainnya belum.
 - [ ] **Grafik metrik historis lebih panjang** — retensi lebih dari 90 titik, agregasi downsampling.
 - [x] ~~Dark/light theme toggle~~ — selesai: tema system/dark/light dengan auto-save.
 - [ ] **Tema & bahasa per pengguna** — saat autentikasi tersedia, simpan preferensi tema dan
@@ -74,15 +78,19 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
 
 ## P3 — Integrasi & operasional
 
-- [ ] **Export metrik Prometheus** (`/metrics`) untuk QPS, koneksi, lag, status cluster,
-      serta status backup terakhir.
+- [x] **Export metrik Prometheus** — endpoint `/metrics` (format exposition) untuk status
+      cluster, node online/total, QPS, koneksi, CPU, lag per node, backup terakhir, dan job.
 - [ ] **Integrasi Docker** — mode provisioning ke container MySQL (bisa jadi mode ketiga).
 - [x] **Health endpoint** (`/healthz`, `/readyz`) untuk load balancer / orkestrator.
-- [ ] **HTTPS bawaan** (mis. `-tls-cert`, `-tls-key`) atau contoh reverse proxy Nginx.
-- [ ] **Konfigurasi via file** (YAML/TOML) selain flag & env.
-- [ ] **Graceful drain** job berjalan saat shutdown (saat ini job ditandai terputus).
-- [ ] **Scheduler berbasis timezone** — dukungan zona waktu per jadwal (saat ini memakai zona
-      waktu server).
+- [x] **HTTPS bawaan** — flag `-tls-cert` dan `-tls-key` (harus diisi bersamaan) menjalankan
+      server dengan TLS.
+- [x] **Konfigurasi via file** — flag `-config` menerima berkas YAML atau JSON
+      (`addr`, `state`, `tls_cert`, `tls_key`, `secret_key`, `ssh_host_key`); prioritas
+      flag > environment > file.
+- [x] **Graceful drain** job berjalan saat shutdown — `Engine.Drain(30s)` menunggu job selesai
+      sebelum membatalkan context; sisanya ditandai terputus bila melewati batas.
+- [x] **Scheduler berbasis timezone** — field `timezone` per jadwal (nama IANA, mis.
+      `Asia/Jakarta`); cron dievaluasi pada zona tersebut, kosong = zona server.
 
 ## P4 — Kualitas kode & pengujian
 
@@ -92,14 +100,18 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
 - [x] **Coverage report** di Makefile (`make cover`, `make cover-html`).
 - [x] **Pipeline CI** — `.github/workflows/ci.yml`: `gofmt`, `go vet`, tes, coverage, build CSS.
 - [x] **Dokumentasi kontrak API** — `docs/openapi.yaml` (OpenAPI 3.0). Contoh koleksi request belum ada.
-- [ ] **Batch query** — dukungan beberapa pernyataan sekaligus di query console.
+- [x] **Batch query** — beberapa pernyataan dipisah titik koma dijalankan berurutan; bila
+      salah satu gagal, hasil parsial tetap dikembalikan beserta error.
 
 ## P5 — Fitur lanjutan (nice to have)
 
-- [ ] **Topologi visual lebih interaktif** — klik node untuk detail/aksi langsung dari SVG.
-- [ ] **Mode multi-cluster dashboard** — filter, pencarian, pengelompokan tag.
+- [x] **Topologi visual lebih interaktif** — kartu node pada SVG adalah tautan ke halaman
+      detail node (hover menyorot kartu, bisa diakses lewat keyboard).
+- [x] **Mode multi-cluster dashboard** — pencarian (`?q=`) dan filter status/tipe di halaman
+      Cluster. Pengelompokan tag belum.
 - [ ] **Database proxy / read-write splitting** (mis. integrasi ProxySQL) sebagai komponen cluster.
-- [ ] **Templates cluster** — simpan konfigurasi cluster sebagai template deploy cepat.
+- [x] **Templates cluster** — CRUD template lewat `/api/templates`; halaman Deploy punya
+      pemilih template yang mengisi preset formulir (`?template=<id>`).
 - [ ] **Kirim event ke SIEM/log eksternal**.
 
 ---

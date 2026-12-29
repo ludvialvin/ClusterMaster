@@ -148,6 +148,7 @@
     const row = document.createElement("div");
     row.className = "flex gap-3 py-0.5 font-mono text-xs leading-relaxed";
     row.dataset.logSeq = e.seq;
+    row.dataset.logLevel = e.level || "";
     const t = new Date(e.time);
     const time = t.toLocaleTimeString("id-ID", { hour12: false });
     row.innerHTML = `<span class="shrink-0 text-slate-600">${time}</span><span class="w-10 shrink-0 font-semibold ${logLevelClass(
@@ -258,6 +259,25 @@
         const cluster = btn.dataset.cluster;
         const node = btn.dataset.node || "";
         const labelMap = { start: tr("action_label.start"), stop: tr("action_label.stop"), restart: tr("action_label.restart"), promote: tr("action_label.promote"), rescan: tr("action_label.rescan") };
+        if (action === "remove_node") {
+          // Nama node diambil dari kartu/baris terdekat untuk ditampilkan pada konfirmasi.
+          const card = btn.closest("[data-node-card]") || btn.closest("tr") || btn.parentElement;
+          const nodeName = (card && card.dataset.nodeName) || btn.dataset.node || node;
+          const ok = await confirmModal(tr("remove_node_confirm", nodeName), tr("remove_node_confirm_body"));
+          if (!ok) return;
+          btn.disabled = true;
+          try {
+            const res = await api("POST", `/api/clusters/${cluster}/actions`, { action, node_id: node });
+            toast(tr("remove_node_started"), "ok");
+            if (res && res.job && res.job.id) {
+              sessionStorage.removeItem("notified-" + res.job.id);
+            }
+          } catch (e) {
+            toast(e.message, "error");
+            btn.disabled = false;
+          }
+          return;
+        }
         if (action === "promote" || action === "stop" || action === "restart") {
           const ok = await confirmModal(tr("run_action", labelMap[action] || action), tr("run_action_body"));
           if (!ok) return;
@@ -379,6 +399,19 @@
   }
 
   // ------------------------------------------------------------ deploy wizard
+  // Pemilih template: memilih template memuat ulang halaman dengan preset.
+  function bindTemplatePicker() {
+    const sel = document.querySelector("[data-template-picker]");
+    if (!sel) return;
+    sel.addEventListener("change", () => {
+      const id = sel.value;
+      const url = new URL(location.href);
+      if (id) url.searchParams.set("template", id);
+      else url.searchParams.delete("template");
+      location.href = url.toString();
+    });
+  }
+
   function bindDeploy() {
     const form = $("#deploy-form");
     if (!form) return;
@@ -505,6 +538,8 @@
       e.preventDefault();
       try {
         const themeRadio = form.querySelector('input[name="theme"]:checked');
+        const whUrl = $("#set-webhook-url") ? $("#set-webhook-url").value.trim() : "";
+        const whFormat = $("#set-webhook-format") ? $("#set-webhook-format").value : "";
         await api("PUT", "/api/settings", {
           mode: $("#set-mode").value,
           default_version: $("#set-version").value,
@@ -514,6 +549,12 @@
             port: parseInt($("#set-ssh-port").value, 10) || 22,
             password: $("#set-ssh-pass").value,
             key_path: $("#set-ssh-key").value.trim(),
+          },
+          webhook: {
+            url: whUrl,
+            format: whFormat,
+            enabled: $("#set-webhook-enabled") ? $("#set-webhook-enabled").checked : false,
+            only_error: $("#set-webhook-only-error") ? $("#set-webhook-only-error").checked : false,
           },
         });
         const msg = $("#settings-msg");
@@ -532,6 +573,75 @@
       jobStatusHooks.push((job) => {
         if (job.id === log.dataset.jobId && (job.status === "success" || job.status === "failed")) {
           setTimeout(() => location.reload(), 600);
+        }
+      });
+    }
+  }
+
+  // --------------------------------------------------- job log viewer
+  // Filter level + pencarian teks pada log job, plus salin ke clipboard.
+  function bindLogViewer() {
+    const levelSel = document.getElementById("log-level");
+    const searchInput = document.getElementById("log-search");
+    const box = document.getElementById("job-log");
+    if (!levelSel && !searchInput) return;
+
+    function applyFilters() {
+      const level = levelSel ? levelSel.value : "";
+      const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
+      const rows = box ? [...box.querySelectorAll("[data-log-seq]")] : [];
+      let visible = 0;
+      rows.forEach((row) => {
+        const rowLevel = (row.dataset.logLevel || "").toLowerCase();
+        const text = row.textContent.toLowerCase();
+        let show = true;
+        if (level && rowLevel !== level) show = false;
+        if (show && q && !text.includes(q)) show = false;
+        row.classList.toggle("hidden", !show);
+        if (show) visible++;
+      });
+      const count = document.getElementById("log-count");
+      if (count) {
+        count.textContent = rows.length
+          ? tr("log_shown", visible, rows.length)
+          : "";
+      }
+    }
+
+    if (levelSel) levelSel.addEventListener("change", applyFilters);
+    if (searchInput) searchInput.addEventListener("input", applyFilters);
+    applyFilters();
+
+    const copyBtn = document.getElementById("log-copy");
+    if (copyBtn && box) {
+      copyBtn.addEventListener("click", async () => {
+        const rows = [...box.querySelectorAll("[data-log-seq]")].filter(
+          (r) => !r.classList.contains("hidden")
+        );
+        const text = rows.map((r) => r.textContent.replace(/\s+/g, " ").trim()).join("\n");
+        try {
+          let ok = false;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            try {
+              await navigator.clipboard.writeText(text);
+              ok = true;
+            } catch (err) {
+              ok = false;
+            }
+          }
+          if (!ok) {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            ok = document.execCommand("copy");
+            document.body.removeChild(ta);
+          }
+          toast(tr(ok ? "copied" : "copy_failed"), ok ? "success" : "error");
+        } catch (err) {
+          toast(tr("copy_failed"), "error");
         }
       });
     }
@@ -579,8 +689,10 @@
     bindActionButtons();
     bindClusterAdmin();
     bindDeploy();
+    bindTemplatePicker();
     bindSettings();
     bindJobs();
+    bindLogViewer();
     bindCopyButtons();
     connectSSE();
   });

@@ -1,5 +1,5 @@
 {{define "pagination"}}
-{{if gt .Pages 1}}
+{{if and .Pages (gt .Pages 1)}}
 <nav class="flex items-center justify-between gap-3 border-t border-white/5 px-4 py-3" aria-label="Pagination">
   <p class="text-[11px] text-slate-500">{{t "page.range" .From .To .Total}}</p>
   <div class="flex items-center gap-2">

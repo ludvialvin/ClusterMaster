@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/clustermaster/clustermaster/internal/i18n"
+	"github.com/clustermaster/clustermaster/internal/notify"
 )
 
 // Cluster type & topology.
@@ -220,6 +221,8 @@ type Settings struct {
 	Theme          string    `json:"theme"`
 	Language       string    `json:"language"`
 	SSH            SSHConfig `json:"ssh"`
+	// Webhook untuk notifikasi keluar (opsional).
+	Webhook notify.Config `json:"webhook,omitempty"`
 }
 
 // ThemeLabel mengembalikan label manusiawi untuk pilihan tema.
@@ -274,15 +277,16 @@ func EffectiveTheme(t string) string {
 
 // State adalah seluruh state yang dipersist ke disk.
 type State struct {
-	SchemaVersion int               `json:"schema_version"`
-	Seq           uint64            `json:"seq"`
-	Settings      Settings          `json:"settings"`
-	Clusters      []*Cluster        `json:"clusters"`
-	Jobs          []*Job            `json:"jobs"`
-	Events        []*Event          `json:"events"`
-	Targets       []*BackupTarget   `json:"backup_targets"`
-	Schedules     []*BackupSchedule `json:"backup_schedules"`
-	Backups       []*Backup         `json:"backups"`
+	SchemaVersion int                `json:"schema_version"`
+	Seq           uint64             `json:"seq"`
+	Settings      Settings           `json:"settings"`
+	Clusters      []*Cluster         `json:"clusters"`
+	Jobs          []*Job             `json:"jobs"`
+	Events        []*Event           `json:"events"`
+	Targets       []*BackupTarget    `json:"backup_targets"`
+	Schedules     []*BackupSchedule  `json:"backup_schedules"`
+	Backups       []*Backup          `json:"backups"`
+	Templates     []*ClusterTemplate `json:"cluster_templates,omitempty"`
 }
 
 // ---------------------------------------------------------------- helpers
@@ -385,6 +389,8 @@ func ActionLabel(lang, a string) string {
 		return i18n.T(lang, "action.rescan")
 	case "add_node":
 		return i18n.T(lang, "action.add_node")
+	case "remove_node":
+		return i18n.T(lang, "action.remove_node")
 	}
 	return a
 }

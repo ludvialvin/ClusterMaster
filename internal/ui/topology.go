@@ -20,6 +20,7 @@ type NodeCard struct {
 	InfoError    string
 	CanQuery     bool
 	CanBePrimary bool
+	CanRemove    bool
 	Overrides    int
 }
 
@@ -66,6 +67,7 @@ func BuildClusterViewWithNodesLang(lang string, c *model.Cluster, nodes []engine
 			InfoError:    nv.InfoError,
 			CanQuery:     nv.CanQuery,
 			CanBePrimary: nv.CanBePrimary,
+			CanRemove:    canRemoveNode(c, nv.Node),
 			Overrides:    len(nv.Node.Overrides),
 		})
 	}
@@ -94,6 +96,7 @@ func BuildClusterViewLang(lang string, c *model.Cluster, jobs []*model.Job, even
 			CanQuery:  nd.Status == model.NodeOnline,
 			CanBePrimary: nd.Status == model.NodeOnline && !c.IsPrimary(nd) &&
 				(c.IsReplication() || c.IsSinglePrimary()),
+			CanRemove: canRemoveNode(c, nd),
 			Overrides: len(nd.Overrides),
 		})
 	}
@@ -310,14 +313,20 @@ func drawNodeCard(b *strings.Builder, x, y, w, h int, nd *model.Node, c *model.C
 	if highlight {
 		strokeW = 2
 	}
-	fmt.Fprintf(b, `<g>
+	// Kartu node dapat diklik: membungkusnya dengan <a> menuju halaman detail.
+	href := fmt.Sprintf("/clusters/%s/nodes/%s", esc(c.ID), esc(nd.ID))
+	fmt.Fprintf(b, `<a href="%s" class="topo-node" data-topo-node="%s">
+<title>%s — %s</title>
+<g>
 <rect x="%d" y="%d" width="%d" height="%d" rx="14" fill="%s" stroke="%s" stroke-width="%.1f"/>
 <circle cx="%d" cy="%d" r="4" fill="%s"/>
 <text x="%d" y="%d" fill="var(--cm-topo-title)" font-size="13" font-weight="600" font-family="ui-sans-serif,system-ui">%s</text>
 <text x="%d" y="%d" fill="%s" font-size="9.5" font-weight="700" letter-spacing="1" font-family="ui-monospace,monospace">%s</text>
 <text x="%d" y="%d" fill="var(--cm-topo-muted)" font-size="10.5" font-family="ui-monospace,monospace">%s</text>
 <text x="%d" y="%d" fill="var(--cm-topo-faint)" font-size="10" font-family="ui-monospace,monospace">%s</text>
-</g>`,
+</g>
+</a>`,
+		href, esc(nd.ID), esc(nd.Name), esc(nd.Host),
 		x, y, w, h, fill, stroke, strokeW,
 		x+16, y+20, statusDot(nd),
 		x+28, y+24, esc(nd.Name),
@@ -332,4 +341,24 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// canRemoveNode melaporkan apakah node boleh dihapus dari cluster.
+// Node primary tidak boleh (harus switchover dulu), node terakhir tidak boleh,
+// dan group replication tidak boleh turun di bawah tiga anggota agar kuorum
+// tetap terjaga.
+func canRemoveNode(c *model.Cluster, nd *model.Node) bool {
+	if c == nil || nd == nil {
+		return false
+	}
+	if len(c.Nodes) <= 1 {
+		return false
+	}
+	if c.IsPrimary(nd) {
+		return false
+	}
+	if c.IsGroupReplication() && len(c.Nodes)-1 < 3 {
+		return false
+	}
+	return true
 }

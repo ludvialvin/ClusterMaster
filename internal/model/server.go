@@ -105,5 +105,10 @@ type QueryResult struct {
 	NodeID     string     `json:"node_id"`
 	NodeName   string     `json:"node_name"`
 	Truncated  bool       `json:"truncated"`
-	ExecutedAt time.Time  `json:"executed_at"`
+
+	// Results berisi hasil tiap pernyataan bila query berupa batch (beberapa
+	// pernyataan dipisah titik koma). Kosong untuk query tunggal.
+	Results    []*QueryResult `json:"results,omitempty"`
+	BatchSize  int            `json:"batch_size,omitempty"`
+	ExecutedAt time.Time      `json:"executed_at"`
 }

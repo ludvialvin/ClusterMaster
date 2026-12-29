@@ -14,6 +14,7 @@ import (
 	"github.com/clustermaster/clustermaster/internal/engine"
 	"github.com/clustermaster/clustermaster/internal/i18n"
 	"github.com/clustermaster/clustermaster/internal/model"
+	"github.com/clustermaster/clustermaster/internal/notify"
 	"github.com/clustermaster/clustermaster/internal/ui"
 )
 
@@ -61,6 +62,7 @@ func (s *Server) routes() {
 	// api
 	s.mux.HandleFunc("GET /healthz", s.apiHealthz)
 	s.mux.HandleFunc("GET /readyz", s.apiReadyz)
+	s.mux.HandleFunc("GET /metrics", s.apiMetrics)
 	s.mux.HandleFunc("GET /api/events", s.apiEvents)
 	s.mux.HandleFunc("GET /api/clusters", s.apiListClusters)
 	s.mux.HandleFunc("POST /api/clusters", s.apiCreateCluster)
@@ -74,6 +76,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/clusters/{id}/query", s.apiRunQuery)
 	s.mux.HandleFunc("GET /api/query-history", s.apiQueryHistory)
 	s.mux.HandleFunc("DELETE /api/query-history", s.apiClearQueryHistory)
+	s.mux.HandleFunc("GET /api/templates", s.apiListTemplates)
+	s.mux.HandleFunc("POST /api/templates", s.apiCreateTemplate)
+	s.mux.HandleFunc("GET /api/templates/{id}", s.apiGetTemplate)
+	s.mux.HandleFunc("PUT /api/templates/{id}", s.apiUpdateTemplate)
+	s.mux.HandleFunc("DELETE /api/templates/{id}", s.apiDeleteTemplate)
 	s.mux.HandleFunc("POST /api/clusters/{id}/switchover", s.apiSwitchover)
 	s.mux.HandleFunc("GET /api/backup-targets", s.apiListTargets)
 	s.mux.HandleFunc("POST /api/backup-targets", s.apiCreateTarget)
@@ -184,10 +191,22 @@ func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) pageClusters(w http.ResponseWriter, r *http.Request) {
-	clusters := decorateClusters(s.eng.ListClusters())
+	all := s.eng.ListClusters()
+	filter := clusterFilter{
+		Query:  r.URL.Query().Get("q"),
+		Status: r.URL.Query().Get("status"),
+		Type:   r.URL.Query().Get("type"),
+	}
+	filter.markActive()
+	filtered := filter.apply(all)
+	clusters := decorateClusters(filtered)
 	data := map[string]any{
 		"Clusters": clusters,
-		"Stats":    dashboardStats(s.eng.ListClusters()),
+		"Stats":    dashboardStats(all),
+		"Filter":   filter,
+		"Query":    filter.Query,
+		"Total":    len(all),
+		"Shown":    len(clusters),
 	}
 	s.render(w, http.StatusOK, "clusters", ui.Layout(s.lang(), "clusters", s.tr("page.clusters.title"), s.tr("page.clusters.sub"), s.engineMode(), s.theme(), data))
 }
@@ -237,11 +256,19 @@ func (s *Server) pageClusterDetail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pageDeploy(w http.ResponseWriter, r *http.Request) {
 	st := s.eng.Settings()
+	// Bila template dipilih (?template=id), nilainya mengisi preset formulir.
+	tpl := s.eng.GetTemplate(r.URL.Query().Get("template"))
 	presetType := r.URL.Query().Get("type")
+	if presetType == "" && tpl != nil {
+		presetType = tpl.Type
+	}
 	if presetType != model.TypeGroupReplication {
 		presetType = model.TypeReplication
 	}
 	presetTopology := r.URL.Query().Get("topology")
+	if presetTopology == "" && tpl != nil {
+		presetTopology = tpl.Topology
+	}
 	if presetTopology == "" {
 		if presetType == model.TypeGroupReplication {
 			presetTopology = model.TopologySinglePrimary
@@ -250,12 +277,14 @@ func (s *Server) pageDeploy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := map[string]any{
-		"Versions":       engine.SupportedVersions,
-		"PresetType":     presetType,
-		"PresetMode":     st.Mode,
-		"PresetTopology": presetTopology,
-		"PresetVersion":  st.DefaultVersion,
-		"Settings":       st,
+		"Versions":         engine.SupportedVersions,
+		"PresetType":       presetType,
+		"PresetMode":       st.Mode,
+		"PresetTopology":   presetTopology,
+		"PresetVersion":    st.DefaultVersion,
+		"Settings":         st,
+		"Templates":        s.eng.ListTemplates(),
+		"SelectedTemplate": tpl,
 	}
 	s.render(w, http.StatusOK, "deploy", ui.Layout(s.lang(), "deploy", s.tr("page.deploy.title"), s.tr("page.deploy.sub"), s.engineMode(), s.theme(), data))
 }
@@ -297,7 +326,16 @@ func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jobs := s.eng.ListJobs(100)
-	data := map[string]any{"Jobs": jobs, "SelectedJob": job, "SelectedJobID": job.ID}
+	// Halaman detail job memakai template "jobs" yang sama, sehingga data
+	// pagination tetap harus tersedia agar partial "pagination" dapat dirender.
+	pageJobs, page := paginate(jobs, 1, PerPageJobs)
+	data := map[string]any{
+		"Jobs":          pageJobs,
+		"SelectedJob":   job,
+		"SelectedJobID": job.ID,
+		"Page":          page,
+		"Query":         "",
+	}
 	s.render(w, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", "Job "+job.Title, job.ClusterName, s.engineMode(), s.theme(), data))
 }
 
@@ -540,6 +578,7 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		Theme          string          `json:"theme"`
 		Language       string          `json:"language"`
 		SSH            model.SSHConfig `json:"ssh"`
+		Webhook        *notify.Config  `json:"webhook"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -573,6 +612,11 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New(i18n.T(s.lang(), "err.language_unsupported")))
 		return
 	}
+	// URL webhook harus http(s) bila diisi.
+	if in.Webhook != nil && in.Webhook.URL != "" && !in.Webhook.HasURL() {
+		writeError(w, http.StatusBadRequest, errors.New(i18n.T(s.lang(), "err.webhook_url_invalid")))
+		return
+	}
 	_ = s.eng.UpdateSettings(func(st *model.Settings) {
 		if in.Mode != "" {
 			st.Mode = in.Mode
@@ -594,6 +638,9 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				next.Password = st.SSH.Password
 			}
 			st.SSH = next
+		}
+		if in.Webhook != nil {
+			st.Webhook = *in.Webhook
 		}
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"settings": s.settingsView()})

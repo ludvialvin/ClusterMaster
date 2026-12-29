@@ -111,6 +111,9 @@ make test    # seluruh tes
 |------|-------------|---------|------------|
 | `-addr` | `CM_ADDR` | `:8080` | Alamat listen HTTP |
 | `-state` | `CM_STATE` | `data/state.json` | Lokasi file state JSON |
+| `-tls-cert` | — | _(kosong)_ | Path sertifikat TLS (PEM); aktifkan HTTPS bersama `-tls-key` |
+| `-tls-key` | — | _(kosong)_ | Path private key TLS (PEM) |
+| `-config` | — | _(kosong)_ | Berkas konfigurasi YAML/JSON (`addr`, `state`, `tls_cert`, `tls_key`, `secret_key`, `ssh_host_key`) |
 
 Environment tambahan:
 
@@ -121,6 +124,9 @@ Environment tambahan:
 
 Pengaturan default lain (mode engine, versi MySQL default, kredensial SSH default) diatur
 dari halaman **Settings** atau endpoint `PUT /api/settings`, dan disimpan di file state.
+
+Notifikasi webhook (opsional) juga diatur dari **Settings**: URL, format payload
+(`generic` / `slack` / `discord`), aktif/tidak, dan opsi `only_error`.
 
 ## Mode eksekusi
 
@@ -183,6 +189,7 @@ Alur umum:
 | GET | `/api/events` | Stream SSE: `job`, `log`, `metrics`, `event`, `cluster`, `backup` |
 | GET | `/healthz` | Liveness probe (JSON `{status, check, uptime}`) |
 | GET | `/readyz` | Readiness probe (JSON; 503 bila engine/state belum siap) |
+| GET | `/metrics` | Metrik format Prometheus (cluster, node, QPS, lag, backup, job) |
 | GET | `/api/clusters` | Daftar cluster |
 | POST | `/api/clusters` | Buat & deploy cluster (202) |
 | GET | `/api/clusters/{id}` | Detail cluster |
@@ -193,6 +200,9 @@ Alur umum:
 | PUT | `/api/clusters/{id}/nodes/{nodeID}/config` | Terapkan perubahan konfigurasi |
 | DELETE | `/api/clusters/{id}/nodes/{nodeID}/config` | Reset override konfigurasi |
 | POST | `/api/clusters/{id}/query` | Jalankan SQL (`node_id` opsional, default primary) |
+| GET | `/api/templates` | Daftar template deploy |
+| POST | `/api/templates` | Buat template deploy |
+| GET / PUT / DELETE | `/api/templates/{id}` | Ambil / ubah / hapus template |
 | GET | `/api/query-history?cluster={id}&limit={n}` | Riwayat query console (in-memory, maks. 50) |
 | DELETE | `/api/query-history` | Kosongkan riwayat query console |
 | POST | `/api/clusters/{id}/switchover` | Promosikan node menjadi primary (202) |
@@ -213,8 +223,14 @@ Alur umum:
 
 Nilai `language` di luar `en` / `id` ditolak dengan **400**. Bawaan: `en`.
 
-Aksi yang tersedia: `start`, `stop`, `restart`, `promote`, `rescan`, `add_node`, `destroy`.
+Aksi yang tersedia: `start`, `stop`, `restart`, `promote`, `rescan`, `add_node`,
+`remove_node`, `destroy`.
 Backup: `backup` (manual/terjadwal) dan `restore` menjadi job tersendiri dengan log.
+Jadwal backup menerima `timezone` (nama IANA, mis. `Asia/Jakarta`); kosong berarti zona server.
+Jadwal juga menerima `retention_days` untuk menghapus backup yang lebih tua dari N hari
+(0 = nonaktif) dan `keep_last` untuk menyisakan N backup terbaru.
+Query console mendukung batch: beberapa pernyataan dipisah titik koma dijalankan berurutan dan
+hasilnya ditampilkan per pernyataan.
 
 Kontrak API lengkap (skema request/response) tersedia di
 [`docs/openapi.yaml`](docs/openapi.yaml) — dapat dibuka dengan Swagger UI, Redoc, atau
@@ -321,6 +337,7 @@ internal/api/                HTTP: halaman, JSON API, SSE
   pages_feature.go           halaman node, backup, backups
 internal/secret/             enkripsi kredensial (AES-GCM) + kunci dari env
 internal/hostkey/            verifikasi host key SSH (known_hosts / fingerprint)
+internal/config/             konfigurasi berkas YAML/JSON (flag -config)
 internal/i18n/               katalog pesan Inggris & Indonesia + formatter
   i18n.go                    Lookup/T/Format/Error, Kind (404/409), bahasa aktif
   catalog_en.go              katalog dasar bahasa Inggris (bawaan)

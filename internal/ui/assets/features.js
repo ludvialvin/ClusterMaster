@@ -177,6 +177,46 @@
     function renderResult(r) {
       if (!r) return;
       const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+      // Batch: tampilkan setiap pernyataan sebagai blok tersendiri.
+      if (r.kind === "batch" && Array.isArray(r.results) && r.results.length) {
+        const parts = [
+          `<div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+             <span class="badge border-cyan-400/30 bg-cyan-400/10 text-cyan-300">${tr("query_batch")}</span>
+             <span>${r.results.length} ${tr("query_batch_statements")}</span>
+             <span>·</span>
+             <span>${Number(r.duration_ms || 0).toFixed(1)} ms</span>
+           </div>`,
+        ];
+        r.results.forEach((sub, i) => {
+          let head = `<div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+            <span class="badge border-white/10 bg-white/5 text-slate-400">#${i + 1}</span>
+            <code class="max-w-full truncate font-mono text-slate-300">${esc(sub.statement || "")}</code>`;
+          if (sub.kind === "select") head += `<span>· ${sub.row_count} ${tr("unit.rows")}</span>`;
+          else head += `<span>· ${sub.affected} ${tr("unit.rows_affected")}</span>`;
+          head += `</div>`;
+          let body = "";
+          if (sub.columns && sub.columns.length) {
+            body += `<div class="mt-1 overflow-x-auto scroll-thin rounded-xl border border-white/10"><table class="w-full min-w-max text-left text-xs"><thead class="border-b border-white/10 bg-white/[0.03]"><tr>`;
+            sub.columns.forEach((c) => (body += `<th class="whitespace-nowrap px-3 py-2 font-semibold text-slate-300">${esc(c)}</th>`));
+            body += `</tr></thead><tbody class="divide-y divide-white/5">`;
+            if (!sub.rows || !sub.rows.length) {
+              body += `<tr><td colspan="${sub.columns.length}" class="px-3 py-4 text-center text-slate-500">${tr("rows_zero")}</td></tr>`;
+            } else {
+              sub.rows.forEach((row) => {
+                body += `<tr class="hover:bg-white/[0.02]">`;
+                row.forEach((v) => (body += `<td class="whitespace-nowrap px-3 py-1.5 font-mono text-slate-300">${v === "" ? '<span class="text-slate-600">NULL</span>' : esc(v)}</td>`));
+                body += `</tr>`;
+              });
+            }
+            body += `</tbody></table></div>`;
+          }
+          parts.push(head + body);
+        });
+        out.innerHTML = parts.join("");
+        return;
+      }
+
       let html = `<div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
         <span class="badge border-emerald-500/30 bg-emerald-500/10 text-emerald-300">OK</span>
         <span>${esc(r.node_name)}</span><span>·</span>
@@ -457,6 +497,14 @@
               <div><label class="label">${tr("schedule_cron")}</label><input class="input mono" data-f="cron" value="0 2 * * *"></div>
               <div><label class="label">${tr("schedule_keep_last")}</label><input class="input" data-f="keep_last" type="number" value="7"></div>
             </div>
+            <div>
+              <label class="label">${tr("schedule_timezone")}</label>
+              <input class="input mono" data-f="timezone" placeholder="${tr("schedule_timezone_ph")}" value="Asia/Jakarta">
+            </div>
+            <div>
+              <label class="label">${tr("schedule_retention_days")}</label>
+              <input class="input" data-f="retention_days" type="number" min="0" placeholder="${tr("schedule_retention_days_ph")}">
+            </div>
             <div><label class="label">${tr("schedule_databases")}</label><input class="input" data-f="databases" placeholder="app, analytics"></div>
             <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
               <input type="checkbox" data-f="enabled" class="h-4 w-4 rounded border-white/20 bg-ink-950" checked>Aktifkan jadwal
@@ -499,6 +547,10 @@
         databases: $('[data-f="databases"]', root).value.split(",").map((s) => s.trim()).filter(Boolean),
         compression: "gzip",
       };
+      const tz = $('[data-f="timezone"]', root).value.trim();
+      if (tz) payload.timezone = tz;
+      const rd = parseInt($('[data-f="retention_days"]', root).value, 10);
+      if (rd > 0) payload.retention_days = rd;
       try {
         await api("POST", `/api/clusters/${clusterID}/schedules`, payload);
         close();

@@ -9,6 +9,51 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- **Retensi backup berbasis umur** — field `retention_days` per jadwal backup menghapus
+  catatan backup yang lebih tua dari N hari (0 = nonaktif). Aturan `keep_last` tetap berlaku;
+  keduanya dievaluasi bersamaan.
+- **Notifikasi webhook eksternal** — event dikirim sebagai POST JSON ke URL webhook yang
+  diatur di **Settings**. Format payload `generic`, `slack`, atau `discord`; opsi
+  `only_error` membatasi ke event error/peringatan. URL non-http(s) ditolak (400).
+
+- **Topologi interaktif** — kartu node pada diagram topologi SVG kini menjadi tautan ke halaman
+  detail node; hover menyorot kartu dan tautan dapat difokuskan lewat keyboard.
+- **Templates cluster** — simpan konfigurasi deploy sebagai template dan pakai ulang. CRUD lewat
+  `/api/templates`; halaman Deploy menampilkan pemilih template (`?template=<id>`) yang mengisi
+  preset tipe & topologi. Template tidak menyimpan kredensial.
+
+- **Restore dari S3/SFTP** — restore tidak lagi terbatas pada local/NFS. Objek diunduh ke
+  berkas sementara (ditandatangani AWS SigV4 untuk S3) lalu dipulihkan; berkas sementara
+  dihapus setelah selesai. Pesan error baru untuk unduhan yang gagal.
+- **HTTPS bawaan** — flag `-tls-cert` dan `-tls-key` (harus diisi bersamaan) menjalankan
+  server dengan TLS tanpa reverse proxy.
+- **Konfigurasi via file** — flag `-config` membaca berkas YAML atau JSON (`addr`, `state`,
+  `tls_cert`, `tls_key`, `secret_key`, `ssh_host_key`). Prioritas: flag > environment > file.
+- **Export metrik Prometheus** — endpoint `/metrics` menyajikan `cm_cluster_status`,
+  `cm_nodes_online`, `cm_nodes_total`, `cm_cluster_qps`, `cm_cluster_connections`,
+  `cm_cluster_cpu`, `cm_node_lag_seconds`, `cm_backup_last_timestamp_seconds`,
+  `cm_backups_total`, `cm_jobs_running`, dan `cm_uptime_seconds`.
+- **Batch query** — beberapa pernyataan SQL dipisah titik koma dijalankan berurutan pada satu
+  node. Pemisahan menghormati string literal dan komentar; bila ada pernyataan gagal,
+  pernyataan berikutnya tidak dijalankan dan hasil parsial dikembalikan (HTTP 400 dengan
+  `result`). UI menampilkan blok hasil per pernyataan.
+
+- **Hapus node individual** — aksi `remove_node` menghentikan node lalu mengeluarkannya dari
+  cluster. Ditolak untuk node primary (harus switchover dulu), node terakhir, dan
+  group replication bila akan turun di bawah 3 anggota (kuorum). Tombol tersedia di kartu node
+  dengan konfirmasi.
+- **Scheduler backup berbasis timezone** — field `timezone` per jadwal (nama IANA, mis.
+  `Asia/Jakarta`). Ekspresi cron dievaluasi pada zona tersebut sehingga `0 2 * * *` berarti
+  02:00 waktu setempat; kosong berarti mengikuti zona server. Zona tak dikenal ditolak (400).
+- **Graceful drain saat shutdown** — `Engine.Drain(30s)` menunggu job yang sedang berjalan
+  selesai sebelum context dibatalkan; bila melewati batas waktu, sisa job ditandai terputus
+  agar state tidak meninggalkan job berstatus `running`.
+- **Pencarian & filter multi-cluster** — halaman Cluster kini punya kata kunci (`?q=` pada
+  nama/tipe/topologi/versi), filter status (`healthy`/`degraded`/`failed`/`deploying`), dan
+  filter tipe (`replication`/`group_replication`).
+- **Log viewer job lebih kaya** — filter level, pencarian teks, penghitung baris terlihat,
+  salin ke clipboard, dan unduh log.
+
 - **Enkripsi kredensial di state.json** — paket `internal/secret` mengenkripsi password SSH,
   password root/repl MySQL, access/secret key S3, dan password SFTP memakai AES-256-GCM.
   Kunci diambil dari `CLUSTERMASTER_SECRET_KEY` (base64 32 byte atau frasa yang diturunkan

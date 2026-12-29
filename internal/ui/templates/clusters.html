@@ -2,7 +2,8 @@
 <div class="space-y-5">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-2">
-      <span class="badge border-white/10 bg-white/5 text-slate-300">{{t "clusters.count" (len .Clusters)}}</span>
+      <span class="badge border-white/10 bg-white/5 text-slate-300">{{t "clusters.count" .Shown}}</span>
+      {{if .Filter.Active}}<span class="text-[11px] text-slate-500">{{t "clusters.filtered_of" .Total}}</span>{{end}}
       <span class="badge border-emerald-500/30 bg-emerald-500/10 text-emerald-300">{{t "clusters.healthy" .Stats.Healthy}}</span>
     </div>
     <a href="/deploy" class="btn btn-primary btn-xs">
@@ -10,10 +11,45 @@
     </a>
   </div>
 
+  <form method="get" class="flex flex-wrap items-end gap-3 rounded-2xl border border-white/8 bg-white/[0.02] p-4" data-cluster-filter>
+    <div class="min-w-[12rem] flex-1">
+      <label class="label" for="cluster-q">{{t "clusters.search"}}</label>
+      <input class="input" id="cluster-q" type="search" name="q" value="{{.Filter.Query}}" placeholder="{{t "clusters.search_ph"}}">
+    </div>
+    <div>
+      <label class="label" for="cluster-status">{{t "clusters.status"}}</label>
+      <select class="input !w-auto" id="cluster-status" name="status">
+        <option value="">{{t "common.all"}}</option>
+        <option value="healthy" {{if eq .Filter.Status "healthy"}}selected{{end}}>{{t "status.healthy"}}</option>
+        <option value="degraded" {{if eq .Filter.Status "degraded"}}selected{{end}}>{{t "status.degraded"}}</option>
+        <option value="failed" {{if eq .Filter.Status "failed"}}selected{{end}}>{{t "status.failed"}}</option>
+        <option value="deploying" {{if eq .Filter.Status "deploying"}}selected{{end}}>{{t "status.deploying"}}</option>
+      </select>
+    </div>
+    <div>
+      <label class="label" for="cluster-type">{{t "deploy.type.title"}}</label>
+      <select class="input !w-auto" id="cluster-type" name="type">
+        <option value="">{{t "common.all"}}</option>
+        <option value="replication" {{if eq .Filter.Type "replication"}}selected{{end}}>{{t "type.replication"}}</option>
+        <option value="group_replication" {{if eq .Filter.Type "group_replication"}}selected{{end}}>{{t "type.group_replication"}}</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary btn-xs">{{t "page.search"}}</button>
+    {{if .Filter.Active}}<a href="/clusters" class="text-[11px] text-slate-400 hover:text-slate-200">{{t "page.clear"}}</a>{{end}}
+  </form>
+
   {{if not .Clusters}}
+    {{if .Filter.Active}}
+      <div class="card p-10 text-center">
+        <p class="text-sm font-medium text-slate-200">{{t "clusters.filter_empty_title"}}</p>
+        <p class="mt-1 text-xs text-slate-500">{{t "clusters.filter_empty_body"}}</p>
+        <a href="/clusters" class="btn btn-ghost btn-xs mt-4">{{t "page.clear"}}</a>
+      </div>
+    {{else}}
     <div class="card">
       {{template "empty-state" (dict "Title" (t "clusters.empty.title") "Body" (t "clusters.empty.body") "Href" "/deploy" "Action" (t "nav.deploy"))}}
     </div>
+    {{end}}
   {{else}}
     <div class="grid gap-4 lg:grid-cols-2">
       {{range .Clusters}}

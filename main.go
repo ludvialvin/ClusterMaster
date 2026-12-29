@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"github.com/clustermaster/clustermaster/internal/api"
+	"github.com/clustermaster/clustermaster/internal/config"
 	"github.com/clustermaster/clustermaster/internal/engine"
+	"github.com/clustermaster/clustermaster/internal/hostkey"
 	"github.com/clustermaster/clustermaster/internal/model"
 	"github.com/clustermaster/clustermaster/internal/secret"
 	"github.com/clustermaster/clustermaster/internal/store"
@@ -23,14 +25,46 @@ func main() {
 	var (
 		addr      = flag.String("addr", ":8080", "alamat listen HTTP (mis. :8080)")
 		statePath = flag.String("state", "data/state.json", "lokasi file state JSON")
+		tlsCert   = flag.String("tls-cert", "", "path sertifikat TLS (PEM). Bila diisi bersama -tls-key, server memakai HTTPS")
+		tlsKey    = flag.String("tls-key", "", "path private key TLS (PEM)")
+		cfgPath   = flag.String("config", "", "path berkas konfigurasi (YAML atau JSON)")
 	)
 	flag.Parse()
 
-	if env := os.Getenv("CM_ADDR"); env != "" && *addr == ":8080" {
-		*addr = env
+	// Prioritas: flag eksplisit > environment > berkas konfigurasi > bawaan.
+	flagSet := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { flagSet[f.Name] = true })
+
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Fatalf("gagal memuat konfigurasi: %v", err)
 	}
-	if env := os.Getenv("CM_STATE"); env != "" && *statePath == "data/state.json" {
-		*statePath = env
+	if !flagSet["addr"] {
+		if env := os.Getenv("CM_ADDR"); env != "" {
+			*addr = env
+		} else if cfg.Addr != "" {
+			*addr = cfg.Addr
+		}
+	}
+	if !flagSet["state"] {
+		if env := os.Getenv("CM_STATE"); env != "" {
+			*statePath = env
+		} else if cfg.State != "" {
+			*statePath = cfg.State
+		}
+	}
+	if cfg.TLSCert != "" && !flagSet["tls-cert"] {
+		*tlsCert = cfg.TLSCert
+	}
+	if cfg.TLSKey != "" && !flagSet["tls-key"] {
+		*tlsKey = cfg.TLSKey
+	}
+	// Kunci rahasia dari berkas dijadikan lingkungan bila belum ada.
+	if cfg.SecretKey != "" && os.Getenv(secret.EnvKey) == "" {
+		_ = os.Setenv(secret.EnvKey, cfg.SecretKey)
+	}
+	if cfg.SSHHostKey != "" && os.Getenv(hostkey.EnvHostKey) == "" {
+		_ = os.Setenv(hostkey.EnvHostKey, cfg.SSHHostKey)
 	}
 
 	// Kunci enkripsi kredensial (opsional). Tanpa kunci, aplikasi tetap jalan
@@ -69,9 +103,25 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
+	// HTTPS bila sertifikat dan kunci diberikan.
+	useTLS := *tlsCert != "" || *tlsKey != ""
+	if useTLS && (*tlsCert == "" || *tlsKey == "") {
+		log.Fatalf("TLS: -tls-cert dan -tls-key harus diisi bersamaan")
+	}
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+
 	go func() {
-		log.Printf("ClusterMaster berjalan di http://localhost%s (state: %s)", displayAddr(*addr), *statePath)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Printf("ClusterMaster berjalan di %s://localhost%s (state: %s)", scheme, displayAddr(*addr), *statePath)
+		var err error
+		if useTLS {
+			err = httpSrv.ListenAndServeTLS(*tlsCert, *tlsKey)
+		} else {
+			err = httpSrv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server berhenti: %v", err)
 		}
 	}()
@@ -83,6 +133,12 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+
+	// Tunggu job yang sedang berjalan selesai (graceful drain) sebelum
+	// membatalkan context engine. Bila melewati batas, sisanya ditandai putus.
+	if n := eng.Drain(30 * time.Second); n > 0 {
+		log.Printf("peringatan: %d job masih berjalan saat shutdown dan ditandai terputus", n)
+	}
 }
 
 func displayAddr(addr string) string {

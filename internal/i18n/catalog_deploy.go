@@ -41,6 +41,10 @@ func init() {
 		"deploy.ssh.root_password_placeholder": "leave empty if root uses auth_socket",
 		"deploy.ssh.note":                      "Credentials are stored in this server's state — only use on a trusted network.",
 		"deploy.cancel":                        "Cancel",
+		"deploy.template.label":                "Template",
+		"deploy.template.none":                 "No template (configure manually)",
+		"deploy.template.hint":                 "Templates are saved deploy presets",
+		"deploy.template.applied":              "Template applied: %s",
 		"deploy.submit":                        "Deploy cluster",
 		"deploy.remove_node":                   "Remove node",
 	})
@@ -83,6 +87,10 @@ func init() {
 		"deploy.ssh.root_password_placeholder": "kosongkan bila root memakai auth_socket",
 		"deploy.ssh.note":                      "Kredensial disimpan di server state ini — hanya gunakan di jaringan tepercaya.",
 		"deploy.cancel":                        "Batal",
+		"deploy.template.label":                "Template",
+		"deploy.template.none":                 "Tanpa template (atur manual)",
+		"deploy.template.hint":                 "Template adalah preset deploy yang tersimpan",
+		"deploy.template.applied":              "Template diterapkan: %s",
 		"deploy.submit":                        "Deploy cluster",
 		"deploy.remove_node":                   "Hapus node",
 	})

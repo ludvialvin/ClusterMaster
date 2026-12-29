@@ -14,6 +14,7 @@ import (
 
 	"github.com/clustermaster/clustermaster/internal/i18n"
 	"github.com/clustermaster/clustermaster/internal/model"
+	"github.com/clustermaster/clustermaster/internal/notify"
 	"github.com/clustermaster/clustermaster/internal/store"
 )
 
@@ -90,6 +91,9 @@ type Engine struct {
 	// queryLog menyimpan riwayat query console (in-memory, dibatasi).
 	queryLog *model.QueryHistory
 
+	// notifier mengirim event ke webhook sesuai settings.webhook.
+	notifier *notify.Client
+
 	// lang menyimpan bahasa antarmuka aktif secara atomik agar dapat dibaca
 	// tanpa mengambil e.mu (banyak pemanggil sudah memegang lock tersebut).
 	lang atomic.Value
@@ -112,6 +116,7 @@ func New(st *model.State, storer *store.Store) *Engine {
 			model.ModeSSH:     NewSSHProvisioner(),
 		},
 		queryLog: model.NewQueryHistory(),
+		notifier: notify.NewClient(),
 	}
 	e.reconcile()
 	e.lang.Store(i18n.Normalize(st.Settings.Language))
@@ -195,6 +200,66 @@ func (e *Engine) Start() {
 func (e *Engine) Close() {
 	e.cancel()
 	e.wg.Wait()
+}
+
+// Drain menunggu job yang sedang berjalan selesai sebelum shutdown.
+//
+// Berbeda dengan Close yang langsung membatalkan context (sehingga job
+// terputus), Drain memberi kesempatan job menyelesaikan langkahnya. Bila
+// melewati batas waktu `timeout`, sisa job ditandai terputus agar state tidak
+// meninggalkan job berstatus "running".
+//
+// Mengembalikan jumlah job yang masih berjalan saat timeout (0 bila bersih).
+func (e *Engine) Drain(timeout time.Duration) int {
+	deadline := time.Now().Add(timeout)
+	for {
+		if n := e.runningJobCount(); n == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			// Batalkan sisa job dan tandai terputus.
+			left := e.interruptRunningJobs("terputus karena server dimatikan")
+			return left
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return 0
+}
+
+// runningJobCount menghitung job yang masih berjalan.
+func (e *Engine) runningJobCount() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	n := 0
+	for _, j := range e.st.Jobs {
+		if j.Status == model.JobRunning {
+			n++
+		}
+	}
+	return n
+}
+
+// interruptRunningJobs menandai job yang masih berjalan sebagai gagal dan
+// mengembalikan jumlahnya. Dipakai saat shutdown melewati batas drain.
+func (e *Engine) interruptRunningJobs(reason string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := time.Now()
+	n := 0
+	for _, j := range e.st.Jobs {
+		if j.Status != model.JobRunning {
+			continue
+		}
+		j.Status = model.JobFailed
+		j.Error = reason
+		j.FinishedAt = &now
+		j.Logs = append(j.Logs, model.LogEntry{Seq: len(j.Logs), Time: now, Level: "error", Message: reason})
+		n++
+	}
+	if n > 0 {
+		e.saveLocked()
+	}
+	return n
 }
 
 // Hub mengembalikan hub SSE.
@@ -521,7 +586,29 @@ func (e *Engine) eventLocked(cluster *model.Cluster, node *model.Node, severity,
 	if len(e.st.Events) > maxEvents {
 		e.st.Events = e.st.Events[len(e.st.Events)-maxEvents:]
 	}
+	// Notifikasi webhook dikirim di luar lock (lihat dispatchNotify).
+	e.pendingNotifyLocked(ev)
 	return ev
+}
+
+// pendingNotifyLocked menyiapkan pengiriman webhook tanpa memanggil jaringan
+// sambil memegang lock. Event dikirim oleh goroutine terpisah.
+func (e *Engine) pendingNotifyLocked(ev *model.Event) {
+	cfg := e.st.Settings.Webhook
+	if e.notifier == nil || !cfg.ShouldSend(ev.Severity) {
+		return
+	}
+	ne := notify.Event{
+		Cluster: ev.ClusterName, Node: ev.NodeName,
+		Severity: ev.Severity, Message: ev.Message, Time: ev.Time,
+	}
+	e.wg.Add(1)
+	go func() {
+		defer e.wg.Done()
+		if err := e.notifier.Send(cfg, ne); err != nil {
+			log.Printf("notify: gagal mengirim webhook: %v", err)
+		}
+	}()
 }
 
 // event mencatat event dan membroadcast-nya.

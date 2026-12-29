@@ -57,10 +57,25 @@
         <div class="mx-5 mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">{{.SelectedJob.Error}}</div>
       {{end}}
       <div class="p-5">
+        <div class="mb-3 flex flex-wrap items-center gap-2" data-log-toolbar>
+          <select class="input !w-auto !py-1.5 text-xs" id="log-level" aria-label="{{t "jobs.log_level"}}">
+            <option value="">{{t "jobs.log_all"}}</option>
+            <option value="error">{{t "jobs.log_error"}}</option>
+            <option value="warn">{{t "jobs.log_warn"}}</option>
+            <option value="info">{{t "jobs.log_info"}}</option>
+            <option value="ok">{{t "jobs.log_ok"}}</option>
+          </select>
+          <input type="search" class="input !w-auto !py-1.5 text-xs" id="log-search" placeholder="{{t "jobs.log_search_ph"}}" aria-label="{{t "jobs.log_search"}}">
+          <span class="text-[11px] text-slate-500" id="log-count"></span>
+          <div class="ml-auto flex gap-2">
+            <button type="button" class="btn btn-ghost btn-xs" id="log-copy">{{t "jobs.log_copy"}}</button>
+            <a href="/api/jobs/{{.SelectedJob.ID}}" class="btn btn-ghost btn-xs" id="log-download" download="job-{{.SelectedJob.ID}}.json">{{t "jobs.log_download"}}</a>
+          </div>
+        </div>
         <div class="overflow-hidden rounded-xl border border-white/8 bg-ink-950/80">
           <div class="max-h-[62vh] overflow-y-auto scroll-thin p-4" id="job-log" data-job-id="{{.SelectedJob.ID}}" data-job-status="{{.SelectedJob.Status}}">
             {{range .SelectedJob.Logs}}
-              <div class="flex gap-3 py-0.5 font-mono text-xs leading-relaxed" data-log-seq="{{.Seq}}">
+              <div class="flex gap-3 py-0.5 font-mono text-xs leading-relaxed" data-log-seq="{{.Seq}}" data-log-level="{{.Level}}">
                 <span class="shrink-0 text-slate-600">{{.Time.Format "15:04:05"}}</span>
                 <span class="w-10 shrink-0 font-semibold {{logLevelClass .Level}}">{{logLevelLabel .Level}}</span>
                 <span class="min-w-0 whitespace-pre-wrap break-words text-slate-300">{{.Message}}</span>
