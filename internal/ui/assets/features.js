@@ -211,6 +211,29 @@
         run();
       }
     });
+
+    // Riwayat query: klik entri untuk mengisi ulang kotak statement.
+    $$("[data-history-sql]", root).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        input.value = btn.dataset.historySql || "";
+        input.focus();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+
+    // Tombol hapus riwayat.
+    const clearBtn = $("#query-history-clear");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", async () => {
+        try {
+          await api("DELETE", "/api/query-history");
+          const list = clearBtn.closest("div.mt-5");
+          if (list) list.remove();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    }
   }
 
   // ------------------------------------------------------------ backup

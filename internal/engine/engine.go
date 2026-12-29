@@ -87,6 +87,9 @@ type Engine struct {
 	sandbox *SandboxProvisioner
 	provs   map[string]Provisioner
 
+	// queryLog menyimpan riwayat query console (in-memory, dibatasi).
+	queryLog *model.QueryHistory
+
 	// lang menyimpan bahasa antarmuka aktif secara atomik agar dapat dibaca
 	// tanpa mengambil e.mu (banyak pemanggil sudah memegang lock tersebut).
 	lang atomic.Value
@@ -108,6 +111,7 @@ func New(st *model.State, storer *store.Store) *Engine {
 			model.ModeSandbox: sbx,
 			model.ModeSSH:     NewSSHProvisioner(),
 		},
+		queryLog: model.NewQueryHistory(),
 	}
 	e.reconcile()
 	e.lang.Store(i18n.Normalize(st.Settings.Language))

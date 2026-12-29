@@ -15,6 +15,7 @@ import (
 	"github.com/clustermaster/clustermaster/internal/api"
 	"github.com/clustermaster/clustermaster/internal/engine"
 	"github.com/clustermaster/clustermaster/internal/model"
+	"github.com/clustermaster/clustermaster/internal/secret"
 	"github.com/clustermaster/clustermaster/internal/store"
 )
 
@@ -32,7 +33,16 @@ func main() {
 		*statePath = env
 	}
 
-	storer := store.Open(*statePath)
+	// Kunci enkripsi kredensial (opsional). Tanpa kunci, aplikasi tetap jalan
+	// dengan peringatan bahwa kredensial tersimpan tanpa enkripsi.
+	key, err := secret.Load()
+	if err != nil {
+		log.Fatalf("gagal memuat kunci enkripsi: %v", err)
+	}
+	storer := store.OpenWithKey(*statePath, key)
+	if !key.Available() {
+		log.Printf("catatan: set %s untuk mengenkripsi kredensial di %s", secret.EnvKey, *statePath)
+	}
 	st, err := storer.Load()
 	if err != nil {
 		log.Fatalf("gagal memuat state %s: %v", *statePath, err)

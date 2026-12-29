@@ -5,6 +5,8 @@ func init() {
 	register(EN, map[string]string{
 		// app.js
 		"js.request_failed":      "request failed",
+		"js.copied":              "copied to clipboard",
+		"js.copy_failed":         "copy failed",
 		"js.connected":           "connected (real-time)",
 		"js.disconnected":        "disconnected",
 		"js.reconnecting":        "reconnecting…",
@@ -90,6 +92,8 @@ func init() {
 	register(ID, map[string]string{
 		// app.js
 		"js.request_failed":      "request gagal",
+		"js.copied":              "disalin ke clipboard",
+		"js.copy_failed":         "gagal menyalin",
 		"js.connected":           "terhubung (real-time)",
 		"js.disconnected":        "terputus",
 		"js.reconnecting":        "menyambung ulang…",

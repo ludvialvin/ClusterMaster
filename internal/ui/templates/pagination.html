@@ -1,0 +1,28 @@
+{{define "pagination"}}
+{{if gt .Pages 1}}
+<nav class="flex items-center justify-between gap-3 border-t border-white/5 px-4 py-3" aria-label="Pagination">
+  <p class="text-[11px] text-slate-500">{{t "page.range" .From .To .Total}}</p>
+  <div class="flex items-center gap-2">
+    {{if .HasPrev}}
+      <a href="?{{if .Query}}q={{.Query}}&{{end}}page={{.PrevPage}}" class="btn btn-ghost btn-xs" rel="prev">{{t "page.prev"}}</a>
+    {{else}}
+      <span class="btn btn-ghost btn-xs opacity-40" aria-disabled="true">{{t "page.prev"}}</span>
+    {{end}}
+    <span class="text-[11px] text-slate-400">{{.Page}} / {{.Pages}}</span>
+    {{if .HasNext}}
+      <a href="?{{if .Query}}q={{.Query}}&{{end}}page={{.NextPage}}" class="btn btn-ghost btn-xs" rel="next">{{t "page.next"}}</a>
+    {{else}}
+      <span class="btn btn-ghost btn-xs opacity-40" aria-disabled="true">{{t "page.next"}}</span>
+    {{end}}
+  </div>
+</nav>
+{{end}}
+{{end}}
+
+{{define "list-search"}}
+<form method="get" class="flex items-center gap-2">
+  <input type="search" name="q" value="{{.Query}}" placeholder="{{t "page.search_placeholder"}}" class="input !w-auto !py-1.5 text-xs" aria-label="{{t "page.search"}}">
+  <button type="submit" class="btn btn-ghost btn-xs">{{t "page.search"}}</button>
+  {{if .Query}}<a href="?" class="text-[11px] text-slate-400 hover:text-slate-200">{{t "page.clear"}}</a>{{end}}
+</form>
+{{end}}

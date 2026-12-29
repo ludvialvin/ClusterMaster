@@ -5,7 +5,7 @@ DEVWATCH := .devwatch/devwatch
 ADDR     := :8080
 STATE    := data/state.json
 
-.PHONY: build run watch dev css css-watch test test-short vet fmt clean tidy
+.PHONY: build run watch dev css css-watch test test-short cover cover-html vet fmt clean tidy
 
 build: css
 	$(GO) build -o $(BIN) .
@@ -43,6 +43,16 @@ css-watch:
 
 test:
 	$(GO) test ./... -count=1
+
+# Laporan cakupan tes ke stdout dan file coverage.out.
+cover:
+	$(GO) test ./... -count=1 -coverprofile=coverage.out -covermode=atomic
+	$(GO) tool cover -func=coverage.out | tail -1
+
+# Buka laporan coverage dalam bentuk HTML (butuh browser).
+cover-html: cover
+	$(GO) tool cover -html=coverage.out -o coverage.html
+	echo "buka coverage.html di browser"
 
 test-short:
 	$(GO) test -short ./...

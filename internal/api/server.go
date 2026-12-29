@@ -59,6 +59,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /backups", s.pageBackups)
 
 	// api
+	s.mux.HandleFunc("GET /healthz", s.apiHealthz)
+	s.mux.HandleFunc("GET /readyz", s.apiReadyz)
 	s.mux.HandleFunc("GET /api/events", s.apiEvents)
 	s.mux.HandleFunc("GET /api/clusters", s.apiListClusters)
 	s.mux.HandleFunc("POST /api/clusters", s.apiCreateCluster)
@@ -70,6 +72,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/clusters/{id}/nodes/{nodeID}/config", s.apiUpdateNodeConfig)
 	s.mux.HandleFunc("DELETE /api/clusters/{id}/nodes/{nodeID}/config", s.apiResetNodeConfig)
 	s.mux.HandleFunc("POST /api/clusters/{id}/query", s.apiRunQuery)
+	s.mux.HandleFunc("GET /api/query-history", s.apiQueryHistory)
+	s.mux.HandleFunc("DELETE /api/query-history", s.apiClearQueryHistory)
 	s.mux.HandleFunc("POST /api/clusters/{id}/switchover", s.apiSwitchover)
 	s.mux.HandleFunc("GET /api/backup-targets", s.apiListTargets)
 	s.mux.HandleFunc("POST /api/backup-targets", s.apiCreateTarget)
@@ -205,24 +209,28 @@ func (s *Server) pageClusterDetail(w http.ResponseWriter, r *http.Request) {
 	if tab == "" {
 		tab = "overview"
 	}
+	connInfo := buildConnInfo(c)
 	data := map[string]any{
-		"Cluster":     view,
-		"PrimaryNode": view.PrimaryNode,
-		"NodeCards":   view.NodeCards,
-		"Nodes":       detail.NodeViews,
-		"TopologySVG": view.TopologySVG,
-		"Jobs":        view.Jobs,
-		"Events":      view.Events,
-		"CanPromote":  view.CanPromote,
-		"QuorumLabel": view.QuorumLabel,
-		"LastCPU":     view.LastCPU,
-		"LastQPS":     view.LastQPS,
-		"LastConn":    view.LastConn,
-		"Tab":         tab,
-		"Targets":     s.eng.ListTargets(),
-		"Backups":     s.eng.ListBackups(id, 20),
-		"Schedules":   s.scheduleSummaries(id),
-		"InfoErrors":  detail.InfoErrors,
+		"Cluster":      view,
+		"PrimaryNode":  view.PrimaryNode,
+		"NodeCards":    view.NodeCards,
+		"Nodes":        detail.NodeViews,
+		"TopologySVG":  view.TopologySVG,
+		"Jobs":         view.Jobs,
+		"Events":       view.Events,
+		"CanPromote":   view.CanPromote,
+		"QuorumLabel":  view.QuorumLabel,
+		"LastCPU":      view.LastCPU,
+		"LastQPS":      view.LastQPS,
+		"LastConn":     view.LastConn,
+		"Tab":          tab,
+		"Targets":      s.eng.ListTargets(),
+		"Backups":      s.eng.ListBackups(id, 20),
+		"Schedules":    s.scheduleSummaries(id),
+		"InfoErrors":   detail.InfoErrors,
+		"Conn":         connInfo,
+		"ConnCommands": connCommands(connInfo),
+		"QueryHistory": s.queryHistoryForCluster(id),
 	}
 	s.render(w, http.StatusOK, "cluster", ui.Layout(s.lang(), "cluster", c.Name, "", s.engineMode(), s.theme(), data))
 }
@@ -258,18 +266,26 @@ func (s *Server) pageJobs(w http.ResponseWriter, r *http.Request) {
 	if filter != "" {
 		jobs = s.eng.ListJobsByCluster(filter, 100)
 	}
+	q := r.URL.Query().Get("q")
+	jobs = filterJobs(jobs, q)
+	pageJobs, jobsPage := paginate(jobs, pageParam(r.URL.Query()), PerPageJobs)
+	jobsPage.Query = q
+
 	var selected *model.Job
 	if id := r.URL.Query().Get("job"); id != "" {
 		selected = s.eng.GetJob(id)
 	}
-	if selected == nil && len(jobs) > 0 {
-		selected = jobs[0]
+	if selected == nil && len(pageJobs) > 0 {
+		selected = pageJobs[0]
 	}
 	selectedID := ""
 	if selected != nil {
 		selectedID = selected.ID
 	}
-	data := map[string]any{"Jobs": jobs, "SelectedJob": selected, "SelectedJobID": selectedID}
+	data := map[string]any{
+		"Jobs": pageJobs, "SelectedJob": selected, "SelectedJobID": selectedID,
+		"Page": jobsPage, "Query": q,
+	}
 	s.render(w, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", s.tr("page.jobs.title"), s.tr("page.jobs.sub"), s.engineMode(), s.theme(), data))
 }
 
@@ -287,6 +303,10 @@ func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
 	st := s.eng.Settings()
+	// Password SSH tidak pernah dikirim ke browser. Halaman hanya butuh tahu
+	// apakah sudah tersimpan, lalu nilai baru dikirim bila pengguna mengubahnya.
+	hasSSHPassword := strings.TrimSpace(st.SSH.Password) != ""
+	st.SSH.Password = ""
 	lang := s.lang()
 	themes := []struct{ Key, Label, Hint string }{
 		{model.ThemeSystem, model.ThemeLabel(lang, model.ThemeSystem), model.ThemeHint(lang, model.ThemeSystem)},
@@ -298,10 +318,11 @@ func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
 		langs = append(langs, struct{ Key, Label string }{code, i18n.Label(code)})
 	}
 	data := map[string]any{
-		"Settings":  st,
-		"Versions":  engine.SupportedVersions,
-		"Themes":    themes,
-		"Languages": langs,
+		"Settings":       st,
+		"Versions":       engine.SupportedVersions,
+		"Themes":         themes,
+		"Languages":      langs,
+		"HasSSHPassword": hasSSHPassword,
 	}
 	s.render(w, http.StatusOK, "settings", ui.Layout(s.lang(), "settings", s.tr("page.settings.title"), s.tr("page.settings.sub"), s.engineMode(), s.theme(), data))
 }
@@ -417,7 +438,11 @@ func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiListClusters(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"clusters": s.eng.ListClusters()})
+	list := s.eng.ListClusters()
+	for _, c := range list {
+		maskClusterSecrets(c)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clusters": list})
 }
 
 func (s *Server) apiGetCluster(w http.ResponseWriter, r *http.Request) {
@@ -426,7 +451,18 @@ func (s *Server) apiGetCluster(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, errors.New("cluster tidak ditemukan"))
 		return
 	}
+	maskClusterSecrets(c)
 	writeJSON(w, http.StatusOK, map[string]any{"cluster": c})
+}
+
+// maskClusterSecrets menyamarkan kredensial cluster sebelum dikirim ke klien.
+func maskClusterSecrets(c *model.Cluster) {
+	if c == nil {
+		return
+	}
+	c.Config.ReplPassword = model.Mask(c.Config.ReplPassword)
+	c.Config.RootPassword = model.Mask(c.Config.RootPassword)
+	c.SSH.Password = model.Mask(c.SSH.Password)
 }
 
 func (s *Server) apiCreateCluster(w http.ResponseWriter, r *http.Request) {
@@ -454,6 +490,7 @@ func (s *Server) apiCreateCluster(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errorStatus(err), err)
 		return
 	}
+	maskClusterSecrets(c)
 	writeJSON(w, http.StatusAccepted, map[string]any{"cluster": c, "job": job})
 }
 
@@ -493,7 +530,7 @@ func (s *Server) apiGetJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"settings": s.eng.Settings()})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.settingsView()})
 }
 
 func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
@@ -550,8 +587,21 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			st.Language = i18n.Normalize(in.Language)
 		}
 		if in.SSH.User != "" || in.SSH.Password != "" || in.SSH.KeyPath != "" {
-			st.SSH = in.SSH
+			// Password kosong berarti "pertahankan yang tersimpan"; hanya
+			// password yang dikirim yang menggantinya.
+			next := in.SSH
+			if next.Password == "" {
+				next.Password = st.SSH.Password
+			}
+			st.SSH = next
 		}
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"settings": s.eng.Settings()})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": s.settingsView()})
+}
+
+// settingsView mengembalikan settings untuk API tanpa membocorkan password.
+func (s *Server) settingsView() model.Settings {
+	st := s.eng.Settings()
+	st.SSH.Password = model.Mask(st.SSH.Password)
+	return st
 }

@@ -104,11 +104,17 @@ func (s *Server) pageClusterBackup(w http.ResponseWriter, r *http.Request) {
 
 // pageBackups menampilkan semua target & riwayat backup lintas cluster.
 func (s *Server) pageBackups(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	backups := filterBackups(s.eng.ListBackups("", 200), q)
+	pageBackups, backupsPage := paginate(backups, pageParam(r.URL.Query()), PerPageBackups)
+	backupsPage.Query = q
 	data := map[string]any{
 		"Targets":   s.eng.ListTargets(),
-		"Backups":   s.eng.ListBackups("", 100),
+		"Backups":   pageBackups,
 		"Schedules": s.scheduleSummaries(""),
 		"Clusters":  s.eng.ListClusters(),
+		"Page":      backupsPage,
+		"Query":     q,
 	}
 	s.render(w, http.StatusOK, "backups", ui.Layout(s.lang(), "backups", s.tr("page.backups.title"), s.tr("page.backups.sub"), s.engineMode(), s.theme(), data))
 }

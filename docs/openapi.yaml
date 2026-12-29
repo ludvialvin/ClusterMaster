@@ -1,0 +1,635 @@
+openapi: 3.0.3
+info:
+  title: ClusterMaster API
+  version: "0.1.0"
+  description: |
+    HTTP API untuk ClusterMaster — control plane cluster MySQL (sandbox & SSH).
+
+    Semua respons berformat JSON, kecuali halaman HTML dan aset statis.
+    Kesalahan dikembalikan sebagai `{"error": "pesan"}` dengan status:
+    `400` input tidak valid, `404` sumber daya tidak ditemukan, `409` konflik
+    (nama sudah dipakai, operasi lain masih berjalan), `503` belum siap.
+  license:
+    name: Internal
+
+servers:
+  - url: http://localhost:8080
+    description: Server lokal
+
+tags:
+  - name: Health
+  - name: Clusters
+  - name: Nodes
+  - name: Query
+  - name: Backups
+  - name: Targets
+  - name: Schedules
+  - name: Jobs
+  - name: Settings
+  - name: History
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Proses hidup
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      responses:
+        "200":
+          description: Siap menerima trafik
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: Belum siap (engine/state tidak tersedia)
+
+  /api/settings:
+    get:
+      tags: [Settings]
+      summary: Ambil pengaturan default
+      responses:
+        "200":
+          description: Pengaturan (kredensial disamarkan)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  settings:
+                    $ref: "#/components/schemas/Settings"
+    put:
+      tags: [Settings]
+      summary: Ubah pengaturan default
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode: { type: string, enum: [sandbox, ssh] }
+                default_version: { type: string, example: "8.4" }
+                theme: { type: string, enum: [system, dark, light] }
+                language: { type: string, enum: [en, id] }
+                ssh: { $ref: "#/components/schemas/SSHConfig" }
+      responses:
+        "200":
+          description: Pengaturan baru
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /api/clusters:
+    get:
+      tags: [Clusters]
+      summary: Daftar cluster
+      responses:
+        "200":
+          description: Daftar cluster
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clusters:
+                    type: array
+                    items: { $ref: "#/components/schemas/Cluster" }
+    post:
+      tags: [Clusters]
+      summary: Deploy cluster baru
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type, nodes]
+              properties:
+                name: { type: string, example: prod-orders }
+                type: { type: string, enum: [replication, group_replication] }
+                topology: { type: string, example: single-primary }
+                version: { type: string, example: "8.4" }
+                mode: { type: string, enum: [sandbox, ssh] }
+                nodes:
+                  type: array
+                  items: { $ref: "#/components/schemas/NodeInput" }
+      responses:
+        "202":
+          description: Deployment dimulai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cluster: { $ref: "#/components/schemas/Cluster" }
+                  job: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/clusters/{id}:
+    get:
+      tags: [Clusters]
+      summary: Detail cluster
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: Cluster
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cluster: { $ref: "#/components/schemas/Cluster" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/clusters/{id}/actions:
+    post:
+      tags: [Clusters]
+      summary: Jalankan aksi pada node/cluster
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [start, stop, restart, promote, rescan, add_node, destroy]
+                node_id: { type: string }
+      responses:
+        "202":
+          description: Job dimulai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { $ref: "#/components/schemas/Job" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/clusters/{id}/nodes:
+    get:
+      tags: [Nodes]
+      summary: Daftar node
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: Daftar node
+
+  /api/clusters/{id}/nodes/{nodeID}:
+    get:
+      tags: [Nodes]
+      summary: Detail node
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/NodeID"
+      responses:
+        "200":
+          description: Detail node
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/clusters/{id}/nodes/{nodeID}/config:
+    get:
+      tags: [Nodes]
+      summary: Konfigurasi MySQL node
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/NodeID"
+      responses:
+        "200":
+          description: Daftar variabel konfigurasi
+    put:
+      tags: [Nodes]
+      summary: Ubah konfigurasi node
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/NodeID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                changes:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name: { type: string }
+                      value: { type: string }
+      responses:
+        "200":
+          description: Konfigurasi diterapkan
+        "400": { $ref: "#/components/responses/BadRequest" }
+    delete:
+      tags: [Nodes]
+      summary: Reset override konfigurasi
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - $ref: "#/components/parameters/NodeID"
+      responses:
+        "200":
+          description: Override direset
+
+  /api/clusters/{id}/query:
+    post:
+      tags: [Query]
+      summary: Jalankan SQL pada node
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [statement]
+              properties:
+                node_id: { type: string, description: "Kosongkan untuk memakai primary" }
+                statement: { type: string, example: "SELECT 1" }
+      responses:
+        "200":
+          description: Hasil query
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { $ref: "#/components/schemas/QueryResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/clusters/{id}/switchover:
+    post:
+      tags: [Clusters]
+      summary: Promosikan node menjadi primary
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [node_id]
+              properties:
+                node_id: { type: string }
+      responses:
+        "202":
+          description: Switchover dimulai
+
+  /api/query-history:
+    get:
+      tags: [History]
+      summary: Riwayat query console
+      parameters:
+        - name: cluster
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Riwayat query (terbaru dulu)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  history:
+                    type: array
+                    items: { $ref: "#/components/schemas/QueryHistoryItem" }
+    delete:
+      tags: [History]
+      summary: Kosongkan riwayat query
+      responses:
+        "200":
+          description: Riwayat dikosongkan
+
+  /api/jobs:
+    get:
+      tags: [Jobs]
+      summary: Daftar job
+      parameters:
+        - name: cluster
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Daftar job
+
+  /api/jobs/{id}:
+    get:
+      tags: [Jobs]
+      summary: Detail job beserta log
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Job
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/events:
+    get:
+      tags: [Jobs]
+      summary: Streaming event (SSE)
+      responses:
+        "200":
+          description: Aliran Server-Sent Events
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/backup-targets:
+    get:
+      tags: [Targets]
+      summary: Daftar target backup
+      responses:
+        "200":
+          description: Target (rahasia disamarkan)
+    post:
+      tags: [Targets]
+      summary: Buat target backup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, type]
+              properties:
+                name: { type: string }
+                type: { type: string, enum: [local, nfs, s3, sftp] }
+      responses:
+        "201":
+          description: Target dibuat
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/backup-targets/{id}:
+    get:
+      tags: [Targets]
+      summary: Detail target
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Targets]
+      summary: Ubah target
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target diperbarui
+    delete:
+      tags: [Targets]
+      summary: Hapus target
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target dihapus
+        "409":
+          description: Target masih dipakai jadwal
+
+  /api/backups:
+    get:
+      tags: [Backups]
+      summary: Daftar backup
+      parameters:
+        - name: cluster
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Daftar backup
+
+  /api/clusters/{id}/backups:
+    post:
+      tags: [Backups]
+      summary: Jalankan backup manual
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "202":
+          description: Job backup dimulai
+
+  /api/backups/{id}/restore:
+    post:
+      tags: [Backups]
+      summary: Pulihkan backup
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Job restore dimulai
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/clusters/{id}/schedules:
+    get:
+      tags: [Schedules]
+      summary: Daftar jadwal backup cluster
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: Daftar jadwal
+    post:
+      tags: [Schedules]
+      summary: Buat jadwal backup
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "201":
+          description: Jadwal dibuat
+
+  /api/schedules/{id}:
+    put:
+      tags: [Schedules]
+      summary: Ubah jadwal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Jadwal diperbarui
+    delete:
+      tags: [Schedules]
+      summary: Hapus jadwal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Jadwal dihapus
+
+  /api/schedules/{id}/run:
+    post:
+      tags: [Schedules]
+      summary: Jalankan jadwal sekarang
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "202":
+          description: Job dimulai
+
+components:
+  parameters:
+    ClusterID:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+      description: ID cluster (mis. cl-abc123)
+    NodeID:
+      name: nodeID
+      in: path
+      required: true
+      schema: { type: string }
+      description: ID node (mis. nd-abc123)
+
+  responses:
+    BadRequest:
+      description: Input tidak valid
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Sumber daya tidak ditemukan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Konflik keadaan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Health:
+      type: object
+      properties:
+        status: { type: string, example: ok }
+        check: { type: string, example: ready }
+        uptime: { type: string }
+        detail: { type: string }
+    SSHConfig:
+      type: object
+      properties:
+        user: { type: string }
+        port: { type: integer }
+        password: { type: string, writeOnly: true }
+        key_path: { type: string }
+    Settings:
+      type: object
+      properties:
+        mode: { type: string, enum: [sandbox, ssh] }
+        default_version: { type: string }
+        theme: { type: string, enum: [system, dark, light] }
+        language: { type: string, enum: [en, id] }
+        ssh: { $ref: "#/components/schemas/SSHConfig" }
+    NodeInput:
+      type: object
+      properties:
+        name: { type: string, example: db-1 }
+        host: { type: string }
+        port: { type: integer }
+    Cluster:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        type: { type: string }
+        topology: { type: string }
+        status: { type: string }
+        version: { type: string }
+        nodes:
+          type: array
+          items:
+            type: object
+    Job:
+      type: object
+      properties:
+        id: { type: string }
+        cluster_id: { type: string }
+        action: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [running, success, failed] }
+        progress: { type: integer }
+        error: { type: string }
+    QueryResult:
+      type: object
+      properties:
+        columns:
+          type: array
+          items: { type: string }
+        rows:
+          type: array
+          items:
+            type: array
+            items: { type: string }
+        row_count: { type: integer }
+        affected: { type: integer }
+        duration_ms: { type: number }
+        statement: { type: string }
+        kind: { type: string }
+        truncated: { type: boolean }
+    QueryHistoryItem:
+      type: object
+      properties:
+        cluster_id: { type: string }
+        cluster_name: { type: string }
+        node_id: { type: string }
+        node_name: { type: string }
+        statement: { type: string }
+        success: { type: boolean }
+        error: { type: string }
+        at: { type: string, format: date-time }

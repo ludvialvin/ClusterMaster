@@ -115,7 +115,13 @@ func (s *Server) apiSwitchover(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- backup targets
 
 func (s *Server) apiListTargets(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"targets": s.eng.ListTargets()})
+	list := s.eng.ListTargets()
+	// Jangan pernah mengirim rahasia ke browser, termasuk pada daftar.
+	for _, t := range list {
+		t.SecretKey = model.Mask(t.SecretKey)
+		t.Password = model.Mask(t.Password)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"targets": list})
 }
 
 func (s *Server) apiGetTarget(w http.ResponseWriter, r *http.Request) {

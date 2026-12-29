@@ -537,6 +537,43 @@
     }
   }
 
+  // --------------------------------------------------- copy to clipboard
+  // Tombol dengan atribut data-copy menyalin nilainya ke clipboard dan
+  // menampilkan toast singkat. Dipakai di tab koneksi.
+  function bindCopyButtons() {
+    document.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-copy]");
+      if (!btn) return;
+      e.preventDefault();
+      const text = btn.getAttribute("data-copy") || "";
+      try {
+        let ok = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          } catch (err) {
+            ok = false; // izin ditolak / konteks tidak aman -> pakai fallback
+          }
+        }
+        if (!ok) {
+          // Fallback untuk konteks non-HTTPS atau tanpa izin clipboard.
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        toast(tr(ok ? "copied" : "copy_failed"), ok ? "success" : "error");
+      } catch (err) {
+        toast(tr("copy_failed"), "error");
+      }
+    });
+  }
+
   // ------------------------------------------------------------ init
   document.addEventListener("DOMContentLoaded", () => {
     bindActionButtons();
@@ -544,6 +581,7 @@
     bindDeploy();
     bindSettings();
     bindJobs();
+    bindCopyButtons();
     connectSSE();
   });
 

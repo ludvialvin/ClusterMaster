@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/clustermaster/clustermaster/internal/hostkey"
 	"github.com/clustermaster/clustermaster/internal/model"
 )
 
@@ -56,7 +57,7 @@ func (p *SSHProvisioner) dial(ctx context.Context, host string, sshCfg model.SSH
 	cfg := &ssh.ClientConfig{
 		User:            sshCfg.User,
 		Auth:            auths,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // pragmatis untuk lab/internal
+		HostKeyCallback: hostkey.Callback(),
 		Timeout:         15 * time.Second,
 	}
 	client, err := dialSSH(ctx, fmt.Sprintf("%s:%d", host, port), cfg)

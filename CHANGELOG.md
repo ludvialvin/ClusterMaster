@@ -9,6 +9,31 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- **Enkripsi kredensial di state.json** — paket `internal/secret` mengenkripsi password SSH,
+  password root/repl MySQL, access/secret key S3, dan password SFTP memakai AES-256-GCM.
+  Kunci diambil dari `CLUSTERMASTER_SECRET_KEY` (base64 32 byte atau frasa yang diturunkan
+  lewat SHA-256). Enkripsi bekerja pada salinan sehingga nilai di memori tetap polos; data
+  lama yang belum terenkripsi tetap terbaca dan ikut terenkripsi saat disimpan berikutnya.
+  File state kini selalu berizin `0600`.
+- **Verifikasi host key SSH** — paket `internal/hostkey` menggantikan
+  `InsecureIgnoreHostKey` pada provisioner SSH dan upload SFTP. Mode dipilih lewat
+  `CLUSTERMASTER_SSH_HOST_KEY`: `known_hosts=<path>`, `fingerprint=SHA256:<hash>`, atau
+  `insecure`. Tanpa setelan, `~/.ssh/known_hosts` dipakai bila ada.
+- **Health endpoint** — `GET /healthz` (liveness, menyertakan uptime) dan `GET /readyz`
+  (readiness, melaporkan jumlah cluster; membalas `503` bila engine/state belum siap).
+- **Halaman koneksi cluster** — tab **Connection** pada detail cluster menampilkan endpoint
+  primary, tabel semua endpoint (node, peran, alamat, status), dan perintah siap pakai
+  (`mysql`, DSN, user replikasi, `mysqladmin ping`) dengan tombol salin ke clipboard.
+- **Riwayat query console** — 50 query terakhir disimpan in-memory (sukses maupun gagal),
+  ditampilkan di tab Query, klik untuk mengisi ulang kotak statement, dan tersedia lewat
+  `GET/DELETE /api/query-history`.
+- **Pencarian & pagination** pada daftar job dan backup — parameter `?q=` (kata kunci pada
+  judul/aksi/status/cluster/nama file) dan `?page=` (15 baris per halaman), lengkap dengan
+  form pencarian dan navigasi halaman.
+- **Pipeline CI & cakupan tes** — `.github/workflows/ci.yml` menjalankan `gofmt`, `go vet`,
+  build, tes, dan cek CSS; target Makefile baru `cover` dan `cover-html`.
+- **Kontrak API (OpenAPI 3.0)** — `docs/openapi.yaml` mendokumentasikan seluruh endpoint
+  beserta skema request/response.
 - **Mode watch untuk pengembangan** — `make dev` (Tailwind watch + Go/template watch) atau
   `make watch`, serta `go run ./tools/devwatch`. Watcher di `tools/devwatch/` memakai pustaka
   standar (polling mtime, tanpa `air`/`entr`) dan otomatis build ulang + restart server saat
@@ -80,6 +105,12 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Fixed
 
+- **Kredensial bocor ke browser** — halaman Settings merender password SSH ke dalam HTML
+  (`value="…"`), dan beberapa endpoint mengembalikan rahasia dalam bentuk polos:
+  `GET /api/settings`, `PUT /api/settings`, `GET /api/backup-targets`, serta
+  `GET /api/clusters` / `GET /api/clusters/{id}` / respons deploy (password replikasi, root,
+  dan SSH). Kini semua rahasia disamarkan, halaman Settings hanya menampilkan penanda
+  "tersimpan", dan password kosong pada form berarti mempertahankan yang sudah ada.
 - **Deadlock saat deploy** — `Engine.Lang()` membaca bahasa lewat `Settings()` yang mengambil
   `e.mu`, padahal beberapa pemanggil (mis. `Deploy`, `Action`) sudah memegang lock tersebut.
   Bahasa kini di-cache pada `atomic.Value` dan diperbarui di `New()` serta `UpdateSettings()`,

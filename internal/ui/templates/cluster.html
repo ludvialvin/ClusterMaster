@@ -66,6 +66,7 @@
     {{if eq .Tab "nodes"}}<a href="/clusters/{{$cid}}?tab=nodes" class="tab-link tab-active">{{t "tab.nodes"}}</a>{{else}}<a href="/clusters/{{$cid}}?tab=nodes" class="tab-link">{{t "tab.nodes"}}</a>{{end}}
     {{if eq .Tab "query"}}<a href="/clusters/{{$cid}}?tab=query" class="tab-link tab-active">Query console</a>{{else}}<a href="/clusters/{{$cid}}?tab=query" class="tab-link">Query console</a>{{end}}
     {{if eq .Tab "backup"}}<a href="/clusters/{{$cid}}?tab=backup" class="tab-link tab-active">{{t "common.backup"}}</a>{{else}}<a href="/clusters/{{$cid}}?tab=backup" class="tab-link">{{t "common.backup"}}</a>{{end}}
+    {{if eq .Tab "connection"}}<a href="/clusters/{{$cid}}?tab=connection" class="tab-link tab-active">{{t "tab.connection"}}</a>{{else}}<a href="/clusters/{{$cid}}?tab=connection" class="tab-link">{{t "tab.connection"}}</a>{{end}}
   </div>
 
   {{if eq .Tab "overview"}}
@@ -179,7 +180,7 @@
   {{if eq .Tab "query"}}
     <div class="grid gap-5 xl:grid-cols-3">
       <div class="xl:col-span-2 space-y-4">
-        {{template "query-console" (dict "ClusterID" .Cluster.ID "Nodes" .NodeCards)}}
+        {{template "query-console" (dict "ClusterID" .Cluster.ID "Nodes" .NodeCards "QueryHistory" .QueryHistory)}}
       </div>
       <div class="space-y-4">
         <section class="card p-4">
@@ -211,6 +212,10 @@
 
   {{if eq .Tab "backup"}}
     {{template "cluster-backup-tab" (dict "Cluster" .Cluster "Targets" .Targets "Backups" .Backups "Schedules" .Schedules)}}
+  {{end}}
+
+  {{if eq .Tab "connection"}}
+    {{template "cluster-connection-tab" (dict "Conn" .Conn "ConnCommands" .ConnCommands)}}
   {{end}}
 </div>
 {{end}}

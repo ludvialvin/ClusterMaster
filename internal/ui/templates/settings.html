@@ -77,7 +77,13 @@
       <div class="mt-3 grid gap-3 sm:grid-cols-2">
         <div><label class="label" for="set-ssh-user">{{t "settings.ssh.user"}}</label><input class="input" id="set-ssh-user" name="ssh_user" value="{{.Settings.SSH.User}}"></div>
         <div><label class="label" for="set-ssh-port">{{t "settings.ssh.port"}}</label><input class="input" id="set-ssh-port" name="ssh_port" value="{{if .Settings.SSH.Port}}{{.Settings.SSH.Port}}{{else}}22{{end}}" inputmode="numeric"></div>
-        <div><label class="label" for="set-ssh-pass">{{t "settings.ssh.password"}}</label><input class="input" id="set-ssh-pass" name="ssh_password" type="password" value="{{.Settings.SSH.Password}}"></div>
+        <div>
+          <label class="label" for="set-ssh-pass">{{t "settings.ssh.password"}}</label>
+          <input class="input" id="set-ssh-pass" name="ssh_password" type="password" value=""
+                 autocomplete="new-password"
+                 placeholder="{{if .HasSSHPassword}}{{t "settings.ssh.password_stored"}}{{else}}{{t "settings.ssh.password_empty"}}{{end}}">
+          {{if .HasSSHPassword}}<p class="mt-1 text-[11px] text-emerald-400/80">{{t "settings.ssh.password_stored_hint"}}</p>{{end}}
+        </div>
         <div><label class="label" for="set-ssh-key">{{t "settings.ssh.key_path"}}</label><input class="input" id="set-ssh-key" name="ssh_key_path" value="{{.Settings.SSH.KeyPath}}"></div>
       </div>
     </div>

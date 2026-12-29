@@ -112,6 +112,13 @@ make test    # seluruh tes
 | `-addr` | `CM_ADDR` | `:8080` | Alamat listen HTTP |
 | `-state` | `CM_STATE` | `data/state.json` | Lokasi file state JSON |
 
+Environment tambahan:
+
+| Environment | Default | Keterangan |
+|-------------|---------|------------|
+| `CLUSTERMASTER_SECRET_KEY` | _(kosong)_ | Kunci enkripsi kredensial di `state.json` (AES-256-GCM): base64 32 byte, atau frasa yang diturunkan menjadi 32 byte. Tanpa ini kredensial disimpan polos dan peringatan dicatat saat start. |
+| `CLUSTERMASTER_SSH_HOST_KEY` | `~/.ssh/known_hosts` bila ada | Verifikasi host key SSH: `known_hosts=/path/file`, `fingerprint=SHA256:…`, atau `insecure` (hanya untuk lab). Tanpa ini, `known_hosts` bawaan dipakai bila ada; jika tidak, mode `insecure` dengan peringatan. |
+
 Pengaturan default lain (mode engine, versi MySQL default, kredensial SSH default) diatur
 dari halaman **Settings** atau endpoint `PUT /api/settings`, dan disimpan di file state.
 
@@ -174,6 +181,8 @@ Alur umum:
 | Method | Path | Keterangan |
 |--------|------|------------|
 | GET | `/api/events` | Stream SSE: `job`, `log`, `metrics`, `event`, `cluster`, `backup` |
+| GET | `/healthz` | Liveness probe (JSON `{status, check, uptime}`) |
+| GET | `/readyz` | Readiness probe (JSON; 503 bila engine/state belum siap) |
 | GET | `/api/clusters` | Daftar cluster |
 | POST | `/api/clusters` | Buat & deploy cluster (202) |
 | GET | `/api/clusters/{id}` | Detail cluster |
@@ -184,6 +193,8 @@ Alur umum:
 | PUT | `/api/clusters/{id}/nodes/{nodeID}/config` | Terapkan perubahan konfigurasi |
 | DELETE | `/api/clusters/{id}/nodes/{nodeID}/config` | Reset override konfigurasi |
 | POST | `/api/clusters/{id}/query` | Jalankan SQL (`node_id` opsional, default primary) |
+| GET | `/api/query-history?cluster={id}&limit={n}` | Riwayat query console (in-memory, maks. 50) |
+| DELETE | `/api/query-history` | Kosongkan riwayat query console |
 | POST | `/api/clusters/{id}/switchover` | Promosikan node menjadi primary (202) |
 | GET | `/api/backup-targets` | Daftar target penyimpanan |
 | POST | `/api/backup-targets` | Buat target (local/nfs/s3/sftp) |
@@ -204,6 +215,10 @@ Nilai `language` di luar `en` / `id` ditolak dengan **400**. Bawaan: `en`.
 
 Aksi yang tersedia: `start`, `stop`, `restart`, `promote`, `rescan`, `add_node`, `destroy`.
 Backup: `backup` (manual/terjadwal) dan `restore` menjadi job tersendiri dengan log.
+
+Kontrak API lengkap (skema request/response) tersedia di
+[`docs/openapi.yaml`](docs/openapi.yaml) — dapat dibuka dengan Swagger UI, Redoc, atau
+`npx @redocly/cli preview-docs docs/openapi.yaml`.
 
 Contoh ubah konfigurasi node:
 
@@ -304,6 +319,8 @@ internal/engine/
 internal/api/                HTTP: halaman, JSON API, SSE
   handlers_feature.go        endpoint node/config/query/switchover/backup/schedule
   pages_feature.go           halaman node, backup, backups
+internal/secret/             enkripsi kredensial (AES-GCM) + kunci dari env
+internal/hostkey/            verifikasi host key SSH (known_hosts / fingerprint)
 internal/i18n/               katalog pesan Inggris & Indonesia + formatter
   i18n.go                    Lookup/T/Format/Error, Kind (404/409), bahasa aktif
   catalog_en.go              katalog dasar bahasa Inggris (bawaan)
@@ -322,6 +339,8 @@ internal/ui/
   assets/theme.js            manajemen tema (system/dark/light) + pilihan bahasa, auto-save
   assets/app.css             hasil build Tailwind (token tema gelap & terang)
 web/src/app.css              sumber Tailwind (theme tokens, komponen, tema, animasi)
+docs/openapi.yaml            kontrak API (OpenAPI 3.0)
+.github/workflows/ci.yml     pipeline CI: gofmt, vet, tes, coverage, build CSS
 tools/devwatch/              watcher pengembangan: build ulang + restart otomatis
   main.go                    siklus build/restart, debounce, penanganan Ctrl+C
   procattr_linux.go          process group + Pdeathsig (Linux)

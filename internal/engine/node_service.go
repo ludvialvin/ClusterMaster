@@ -354,10 +354,19 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 	}
 	spec := specForNode(c, nd, idx)
 	mode := c.Mode
+	clusterName := c.Name
+	nodeName := nd.Name
+	nodeIDResolved := nd.ID
 	e.mu.Unlock()
 
 	res, err := e.provisionerFor(mode).RunQuery(e.ctx, spec, statement)
 	if err != nil {
+		e.queryLog.Add(model.QueryHistoryItem{
+			ClusterID: clusterID, ClusterName: clusterName,
+			NodeID: nodeIDResolved, NodeName: nodeName,
+			Statement: statement, Success: false, Error: err.Error(),
+			At: time.Now(),
+		})
 		return nil, err
 	}
 	if res.NodeName == "" {
@@ -366,8 +375,23 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 	if res.NodeID == "" {
 		res.NodeID = nd.ID
 	}
+	e.queryLog.Add(model.QueryHistoryItem{
+		ClusterID: clusterID, ClusterName: clusterName,
+		NodeID: res.NodeID, NodeName: res.NodeName,
+		Statement: statement, Kind: res.Kind, Success: true,
+		RowCount: res.RowCount, Affected: res.Affected,
+		DurationMS: res.DurationMS, At: time.Now(),
+	})
 	return res, nil
 }
+
+// QueryHistory mengembalikan riwayat query console (terbaru dulu).
+func (e *Engine) QueryHistory(limit int) []model.QueryHistoryItem {
+	return e.queryLog.List(limit)
+}
+
+// ClearQueryHistory mengosongkan riwayat query console.
+func (e *Engine) ClearQueryHistory() { e.queryLog.Clear() }
 
 // ---------------------------------------------------------------------------
 // Switchover primary

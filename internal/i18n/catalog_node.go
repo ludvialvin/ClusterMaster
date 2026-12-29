@@ -66,6 +66,9 @@ func init() {
 func init() {
 	register(EN, map[string]string{
 		"query.title":                "Query console",
+		"query.history":              "Recent queries",
+		"query.history_clear":        "Clear",
+		"query.history_empty":        "No queries yet.",
 		"query.rw":                   "read / write",
 		"query.run_on":               "Run on",
 		"query.preset.select_orders": "SELECT orders",
@@ -79,6 +82,9 @@ func init() {
 	})
 	register(ID, map[string]string{
 		"query.title":                "Konsol query",
+		"query.history":              "Query terakhir",
+		"query.history_clear":        "Hapus",
+		"query.history_empty":        "Belum ada query.",
 		"query.rw":                   "baca / tulis",
 		"query.run_on":               "Jalankan pada",
 		"query.preset.select_orders": "SELECT orders",

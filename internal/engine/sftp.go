@@ -11,6 +11,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/clustermaster/clustermaster/internal/hostkey"
 	"github.com/clustermaster/clustermaster/internal/model"
 )
 
@@ -44,7 +45,7 @@ func sftpUpload(t *model.BackupTarget, localPath, fileName string, log LogFn) (s
 	cfg := &ssh.ClientConfig{
 		User:            t.User,
 		Auth:            auths,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		HostKeyCallback: hostkey.Callback(),
 		Timeout:         20 * time.Second,
 	}
 	client, err := ssh.Dial("tcp", fmt.Sprintf("%s:%d", t.Host, port), cfg)
