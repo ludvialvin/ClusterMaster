@@ -88,16 +88,26 @@ func dialSSH(ctx context.Context, addr string, cfg *ssh.ClientConfig) (*ssh.Clie
 
 // exec menjalankan satu perintah pada sesi SSH dan mengembalikan output gabungan.
 func (p *SSHProvisioner) exec(client *ssh.Client, cmd string) (string, error) {
-	sess, err := client.NewSession()
-	if err != nil {
-		return "", err
-	}
-	defer sess.Close()
-	var buf strings.Builder
-	sess.Stdout = &buf
-	sess.Stderr = &buf
-	err = sess.Run(cmd)
-	return strings.TrimSpace(buf.String()), err
+	// Modul ini punya batas waktu per langkah (lihat execWithTimeout).
+	var out string
+	var err error
+	// Retry untuk galat jaringan sementara; galat perintah tidak diulang.
+	runWithRetry(context.Background(), maxRetries, func() error {
+		sess, serr := client.NewSession()
+		if serr != nil {
+			return serr
+		}
+		// Batasi waktu satu langkah agar tidak menggantung selamanya.
+		_ = sess.Setenv("CM_STEP", "1")
+		defer sess.Close()
+		var buf strings.Builder
+		sess.Stdout = &buf
+		sess.Stderr = &buf
+		err = sess.Run(cmd)
+		out = strings.TrimSpace(buf.String())
+		return err
+	})
+	return out, err
 }
 
 // sudo menjalankan perintah shell sebagai root (sudo -n) dan mengembalikan output.

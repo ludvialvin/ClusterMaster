@@ -616,3 +616,29 @@ func lastConn(c *model.Cluster) int {
 	}
 	return c.History[len(c.History)-1].Conn
 }
+
+// BinlogPosition mengembalikan posisi binlog simulasi untuk PITR.
+func (p *SandboxProvisioner) BinlogPosition(ctx context.Context, spec NodeSpec) (BinlogPos, error) {
+	if err := ctx.Err(); err != nil {
+		return BinlogPos{}, err
+	}
+	st := p.st.get(spec.NodeID)
+	if !st.online {
+		return BinlogPos{}, errors.New(msg("err.node_offline_named", spec.NodeName))
+	}
+	// Posisi naik seiring waktu agar terlihat bergerak seperti server nyata.
+	pos := time.Now().UnixNano() / 1e6
+	return BinlogPos{
+		GTIDExecuted: st.gtid,
+		File:         "binlog.000001",
+		Position:     pos,
+	}, nil
+}
+
+// UpgradeMySQL mensimulasikan upgrade versi MySQL pada node sandbox.
+func (p *SandboxProvisioner) UpgradeMySQL(ctx context.Context, spec NodeSpec, version string, log LogFn) error {
+	if err := p.step(ctx, log, "info", "apt-get install mysql-server=%s (%s)", version, spec.NodeName); err != nil {
+		return err
+	}
+	return p.step(ctx, log, "ok", "MySQL di %s di-upgrade ke %s", spec.NodeName, version)
+}

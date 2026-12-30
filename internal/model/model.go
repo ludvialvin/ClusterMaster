@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/clustermaster/clustermaster/internal/auth"
 	"github.com/clustermaster/clustermaster/internal/i18n"
 	"github.com/clustermaster/clustermaster/internal/notify"
 )
@@ -14,6 +15,15 @@ import (
 const (
 	TypeReplication      = "replication"
 	TypeGroupReplication = "group_replication"
+
+	// Tipe cluster PostgreSQL.
+	TypePostgresStreaming = "postgres_streaming"
+	TypePostgresPatroni   = "postgres_patroni"
+	TypePostgresCitus     = "postgres_citus"
+
+	// Engine database yang didukung.
+	EngineMySQL    = "mysql"
+	EnginePostgres = "postgres"
 
 	TopologyAsync         = "async"
 	TopologySemiSync      = "semi_sync"
@@ -34,6 +44,7 @@ const (
 	RolePrimary = "primary"
 	RoleReplica = "replica"
 	RoleMember  = "member"
+	RoleStandby = "standby"
 
 	JobRunning = "running"
 	JobSuccess = "success"
@@ -73,6 +84,8 @@ type ClusterConfig struct {
 	ReplPassword string `json:"repl_password"`
 	RootPassword string `json:"root_password,omitempty"`
 	GroupName    string `json:"group_name,omitempty"`
+	// ExtraParams adalah variabel MySQL tambahan untuk semua node cluster.
+	ExtraParams map[string]string `json:"extra_params,omitempty"`
 }
 
 // Metrics adalah metrik terakhir sebuah node.
@@ -109,6 +122,8 @@ type Node struct {
 	// Info adalah hasil inspeksi terakhir (runtime).
 	Info *ServerInfo `json:"info,omitempty"`
 	// BackupCount & LastBackupAt untuk ringkasan di kartu node.
+	// MissedPolls menghitung kegagalan polling berturut-turut (mode SSH).
+	MissedPolls  int        `json:"missed_polls,omitempty"`
 	BackupCount  int        `json:"backup_count,omitempty"`
 	LastBackupAt *time.Time `json:"last_backup_at,omitempty"`
 }
@@ -147,10 +162,12 @@ type MetricPoint struct {
 
 // Cluster adalah kumpulan node MySQL yang dikelola bersama.
 type Cluster struct {
-	ID            string        `json:"id"`
-	Name          string        `json:"name"`
-	Type          string        `json:"type"`
-	Topology      string        `json:"topology"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Topology string `json:"topology"`
+	// Engine adalah mesin database cluster: "mysql" (default) atau "postgres".
+	Engine        string        `json:"engine,omitempty"`
 	Version       string        `json:"version"`
 	Mode          string        `json:"mode"`
 	Status        string        `json:"status"`
@@ -223,6 +240,43 @@ type Settings struct {
 	SSH            SSHConfig `json:"ssh"`
 	// Webhook untuk notifikasi keluar (opsional).
 	Webhook notify.Config `json:"webhook,omitempty"`
+	// Backup konfigurasi enkripsi backup.
+	Backup BackupSettings `json:"backup,omitempty"`
+	// Query mengatur pembatasan query console.
+	Query QuerySettings `json:"query,omitempty"`
+	// Monitor mengatur polling status node pada mode SSH.
+	Monitor MonitorSettings `json:"monitor,omitempty"`
+	// Failover mengatur promosi primary otomatis.
+	Failover FailoverSettings `json:"failover,omitempty"`
+}
+
+// FailoverSettings mengatur promosi primary otomatis.
+type FailoverSettings struct {
+	// Auto mempromosikan kandidat terbaik otomatis saat primary hilang.
+	Auto bool `json:"auto,omitempty"`
+}
+
+// MonitorSettings mengatur polling status node pada mode SSH.
+type MonitorSettings struct {
+	// Enabled menyalakan polling berkala (default mati agar tidak membebani
+	// server tanpa persetujuan operator).
+	Enabled bool `json:"enabled,omitempty"`
+	// IntervalSeconds adalah jeda antar polling (default 30 detik, minimum 10).
+	IntervalSeconds int `json:"interval_seconds,omitempty"`
+}
+
+// QuerySettings mengatur pembatasan query console.
+type QuerySettings struct {
+	// ReadOnly menolak pernyataan yang mengubah data/skema.
+	ReadOnly bool `json:"read_only,omitempty"`
+	// TimeoutSeconds adalah batas waktu eksekusi satu query (0 = tanpa batas).
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+}
+
+// BackupSettings menyimpan opsi enkripsi backup.
+type BackupSettings struct {
+	Encrypt    bool   `json:"encrypt,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
 }
 
 // ThemeLabel mengembalikan label manusiawi untuk pilihan tema.
@@ -287,6 +341,9 @@ type State struct {
 	Schedules     []*BackupSchedule  `json:"backup_schedules"`
 	Backups       []*Backup          `json:"backups"`
 	Templates     []*ClusterTemplate `json:"cluster_templates,omitempty"`
+	// Users dan Sessions untuk autentikasi (kosong = belum ada akun).
+	Users    []*auth.User    `json:"users,omitempty"`
+	Sessions []*auth.Session `json:"sessions,omitempty"`
 }
 
 // ---------------------------------------------------------------- helpers
@@ -298,6 +355,12 @@ func TypeLabel(lang, t string) string {
 		return i18n.T(lang, "type.replication")
 	case TypeGroupReplication:
 		return i18n.T(lang, "type.group_replication")
+	case TypePostgresStreaming:
+		return i18n.T(lang, "type.postgres_streaming")
+	case TypePostgresPatroni:
+		return i18n.T(lang, "type.postgres_patroni")
+	case TypePostgresCitus:
+		return i18n.T(lang, "type.postgres_citus")
 	}
 	return t
 }
@@ -305,6 +368,12 @@ func TypeLabel(lang, t string) string {
 // TopologyLabel mengembalikan label manusiawi untuk topologi.
 func TopologyLabel(lang, t string) string {
 	switch t {
+	case TypePostgresStreaming:
+		return i18n.T(lang, "type.postgres_streaming")
+	case TypePostgresPatroni:
+		return i18n.T(lang, "type.postgres_patroni")
+	case TypePostgresCitus:
+		return i18n.T(lang, "type.postgres_citus")
 	case TopologyAsync:
 		return i18n.T(lang, "topology.async")
 	case TopologySemiSync:
@@ -582,4 +651,58 @@ func ShortID(id string) string {
 // String implementasi untuk %v.
 func (c *Cluster) String() string {
 	return fmt.Sprintf("%s (%s)", c.Name, TypeLabel(i18n.Default, c.Type))
+}
+
+// EngineOf mengembalikan mesin database cluster; state lama tanpa field engine
+// dianggap MySQL agar tetap terbaca.
+func EngineOf(c *Cluster) string {
+	if c == nil {
+		return EngineMySQL
+	}
+	switch c.Engine {
+	case EnginePostgres:
+		return EnginePostgres
+	}
+	// Kompatibilitas: cluster bertipe postgres_* tanpa field engine.
+	if IsPostgresType(c.Type) {
+		return EnginePostgres
+	}
+	return EngineMySQL
+}
+
+// IsPostgresType melaporkan apakah tipe cluster adalah tipe PostgreSQL.
+func IsPostgresType(t string) bool {
+	switch t {
+	case TypePostgresStreaming, TypePostgresPatroni, TypePostgresCitus:
+		return true
+	}
+	return false
+}
+
+// IsPostgres melaporkan apakah cluster memakai PostgreSQL.
+func (c *Cluster) IsPostgres() bool { return EngineOf(c) == EnginePostgres }
+
+// IsPostgresStreaming melaporkan apakah cluster streaming replication PostgreSQL.
+func (c *Cluster) IsPostgresStreaming() bool { return c.Type == TypePostgresStreaming }
+
+// NormalizeEngine menormalkan nama engine (default MySQL).
+func NormalizeEngine(e string) string {
+	if e == EnginePostgres {
+		return EnginePostgres
+	}
+	return EngineMySQL
+}
+
+// EngineLabel mengembalikan label manusiawi untuk engine database.
+func EngineLabel(lang, e string) string {
+	switch NormalizeEngine(e) {
+	case EnginePostgres:
+		return "PostgreSQL"
+	}
+	return "MySQL"
+}
+
+// PostgresTypes mengembalikan daftar tipe cluster PostgreSQL yang didukung.
+func PostgresTypes() []string {
+	return []string{TypePostgresStreaming, TypePostgresPatroni, TypePostgresCitus}
 }

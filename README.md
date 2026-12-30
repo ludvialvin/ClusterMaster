@@ -114,6 +114,8 @@ make test    # seluruh tes
 | `-tls-cert` | — | _(kosong)_ | Path sertifikat TLS (PEM); aktifkan HTTPS bersama `-tls-key` |
 | `-tls-key` | — | _(kosong)_ | Path private key TLS (PEM) |
 | `-config` | — | _(kosong)_ | Berkas konfigurasi YAML/JSON (`addr`, `state`, `tls_cert`, `tls_key`, `secret_key`, `ssh_host_key`) |
+| `-admin-user` | `CM_ADMIN_USER` | _(kosong)_ | Akun admin awal (dibuat bila belum ada pengguna) |
+| `-admin-password` | `CM_ADMIN_PASSWORD` | _(kosong)_ | Password akun admin awal |
 
 Environment tambahan:
 
@@ -127,6 +129,11 @@ dari halaman **Settings** atau endpoint `PUT /api/settings`, dan disimpan di fil
 
 Notifikasi webhook (opsional) juga diatur dari **Settings**: URL, format payload
 (`generic` / `slack` / `discord`), aktif/tidak, dan opsi `only_error`.
+
+Fitur control plane lain di **Settings**: **SSH monitoring** (`monitor.enabled`,
+`monitor.interval_seconds` — polling status node via SSH) dan **failover** (`failover.auto` —
+promosi primary otomatis). Backup menerima opsi `physical` untuk xtrabackup; posisi binlog
+untuk PITR tersedia lewat `/api/clusters/{id}/pitr`.
 
 ## Mode eksekusi
 
@@ -204,6 +211,17 @@ Alur umum:
 | POST | `/api/templates` | Buat template deploy |
 | GET / PUT / DELETE | `/api/templates/{id}` | Ambil / ubah / hapus template |
 | GET | `/api/query-history?cluster={id}&limit={n}` | Riwayat query console (in-memory, maks. 50) |
+| GET | `/api/audit?action={a}&cluster={id}&failed=1&limit={n}` | Audit log (query, konfigurasi, restore, deploy, pengaturan) |
+| POST | `/api/auth/login` | Login (memasang cookie sesi) |
+| POST | `/api/auth/logout` | Logout |
+| GET | `/api/auth/me` | Info sesi aktif |
+| GET / POST | `/api/users` | Daftar / buat pengguna (admin) |
+| PUT / DELETE | `/api/users/{username}` | Ubah / hapus pengguna (admin) |
+| GET | `/api/failover` | Status failover semua cluster (primary hilang + kandidat) |
+| GET | `/api/clusters/{id}/failover` | Status failover satu cluster |
+| GET | `/api/clusters/{id}/pitr` | Posisi binlog terkini untuk PITR |
+| GET | `/api/backups/{id}/pitr?until={waktu}` | Panduan restore point-in-time |
+| DELETE | `/api/audit` | Kosongkan audit log |
 | DELETE | `/api/query-history` | Kosongkan riwayat query console |
 | POST | `/api/clusters/{id}/switchover` | Promosikan node menjadi primary (202) |
 | GET | `/api/backup-targets` | Daftar target penyimpanan |
@@ -224,13 +242,23 @@ Alur umum:
 Nilai `language` di luar `en` / `id` ditolak dengan **400**. Bawaan: `en`.
 
 Aksi yang tersedia: `start`, `stop`, `restart`, `promote`, `rescan`, `add_node`,
-`remove_node`, `destroy`.
+`remove_node`, `upgrade` (dengan `version`), `destroy`.
 Backup: `backup` (manual/terjadwal) dan `restore` menjadi job tersendiri dengan log.
 Jadwal backup menerima `timezone` (nama IANA, mis. `Asia/Jakarta`); kosong berarti zona server.
 Jadwal juga menerima `retention_days` untuk menghapus backup yang lebih tua dari N hari
 (0 = nonaktif) dan `keep_last` untuk menyisakan N backup terbaru.
+
+Saat membuat cluster, `base_port`, `gr_port`, dan `extra_params` (variabel MySQL tambahan)
+dapat diisi untuk konfigurasi lanjutan. Enkripsi backup GPG diaktifkan di **Settings**
+(`settings.backup.encrypt` + passphrase); berkas backup berakhiran `.gpg` dan didekripsi
+otomatis saat restore.
 Query console mendukung batch: beberapa pernyataan dipisah titik koma dijalankan berurutan dan
 hasilnya ditampilkan per pernyataan.
+
+Pembatasan query console diatur di **Settings**: `settings.query.read_only` menolak
+pernyataan yang mengubah data/skema, dan `settings.query.timeout_seconds` membatasi waktu
+eksekusi. Audit log mencatat query, perubahan konfigurasi, restore, deploy, dan pengaturan
+lewat `GET /api/audit`.
 
 Kontrak API lengkap (skema request/response) tersedia di
 [`docs/openapi.yaml`](docs/openapi.yaml) — dapat dibuka dengan Swagger UI, Redoc, atau
@@ -518,14 +546,20 @@ Catatan:
 
 ## Keamanan
 
-- Tidak ada autentikasi bawaan — jalankan di belakang reverse proxy/VPN untuk akses non-lokal.
-- Password SSH, password replikasi, root password, serta **access/secret key S3 dan kredensial
-  SFTP** disimpan dalam bentuk teks biasa di `data/state.json`. Enkripsi atau secret manager
-  belum tersedia (lihat `TODO.md`). Amankan file state (`chmod 600`).
-- API target backup menyamarkan `secret_key` dan `password` pada respons (`••••••`), tetapi
-  nilainya tetap tersimpan apa adanya.
-- Verifikasi host key SSH dinonaktifkan (`InsecureIgnoreHostKey`) karena bersifat lab/internal —
-  berlaku untuk SSH provisioning maupun upload SFTP.
+- **Autentikasi**: buat akun admin saat start dengan `-admin-user`/`-admin-password` (atau
+  env `CM_ADMIN_USER`/`CM_ADMIN_PASSWORD`). Begitu ada akun, seluruh halaman dan API wajib
+  login (sesi cookie 24 jam). Peran `admin` boleh semuanya; `viewer` hanya membaca — mutasi
+  ditolak **403**. Tanpa akun terdaftar, instalasi tetap terbuka (agar tidak terkunci).
+- Password pengguna disimpan sebagai hash **bcrypt**; tidak pernah dikirim ke klien.
+- **Kredensial state dienkripsi** AES-256-GCM bila `CLUSTERMASTER_SECRET_KEY` diisi (password
+  SSH/MySQL/root, key S3, kredensial SFTP); tanpa kunci, tersimpan polos dan peringatan
+  dicatat. File state berizin `0600`.
+- API menyamarkan rahasia pada respons (`password`, `secret_key`, passphrase backup) dan
+  halaman Settings hanya menampilkan penanda "tersimpan".
+- **Verifikasi host key SSH** aktif lewat `CLUSTERMASTER_SSH_HOST_KEY` (`known_hosts=`,
+  `fingerprint=`, atau `insecure`); `InsecureIgnoreHostKey` tidak dipakai lagi.
+- Login, logout, manajemen pengguna, query, perubahan konfigurasi, restore, deploy, dan
+  perubahan pengaturan tercatat di **audit log** (`GET /api/audit`).
 - Semua perintah SQL dijalankan lewat SSH dengan `sudo -n`; tidak ada koneksi database langsung
   dari control plane. Query console memakai jalur yang sama.
 - Query console dapat menjalankan pernyataan yang mengubah data (INSERT/UPDATE/DELETE/DDL).

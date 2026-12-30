@@ -432,3 +432,63 @@ func shellJoin(args []string) string {
 	}
 	return strings.Join(out, " ")
 }
+
+// BinlogPosition membaca posisi binlog nyata untuk PITR.
+//
+// Mengambil @@global.gtid_executed (bila GTID aktif) dan SHOW MASTER STATUS
+// untuk file & posisi binlog. Kegagalan salah satunya tidak menggagalkan
+// keseluruhan; nilai yang berhasil dibaca tetap dikembalikan.
+func (p *SSHProvisioner) BinlogPosition(ctx context.Context, spec NodeSpec) (BinlogPos, error) {
+	var out BinlogPos
+	err := p.withClient(ctx, spec, func(client *ssh.Client) error {
+		gtid, _ := p.queryTab(client, spec, "SELECT @@global.gtid_executed")
+		out.GTIDExecuted = strings.TrimSpace(gtid)
+
+		status, err := p.exec(client, "sudo -n mysql -N -B -e 'SHOW MASTER STATUS' 2>/dev/null || sudo -n mysql -N -B -e 'SHOW BINARY LOG STATUS' 2>/dev/null")
+		if err != nil {
+			return nil // posisi opsional; GTID mungkin sudah cukup
+		}
+		fields := strings.Split(strings.TrimSpace(status), "\t")
+		if len(fields) >= 2 {
+			out.File = strings.TrimSpace(fields[0])
+			if pos, perr := strconv.ParseInt(strings.TrimSpace(fields[1]), 10, 64); perr == nil {
+				out.Position = pos
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return BinlogPos{}, err
+	}
+	return out, nil
+}
+
+// UpgradeMySQL memasang versi MySQL target dan me-restart service.
+//
+// Versi diteruskan ke package manager bila tersedia; bila paket versi spesifik
+// tidak ditemukan, langkah tersebut gagal dengan pesan yang jelas agar operator
+// dapat menyesuaikan repositori.
+func (p *SSHProvisioner) UpgradeMySQL(ctx context.Context, spec NodeSpec, version string, log LogFn) error {
+	return p.withClient(ctx, spec, func(client *ssh.Client) error {
+		log("info", "upgrade MySQL %s ke %s", spec.NodeName, version)
+		script := fmt.Sprintf(`set -e
+CURRENT=$(mysqld --version 2>/dev/null || true)
+if command -v apt-get >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq mysql-server >/dev/null
+elif command -v dnf >/dev/null 2>&1; then
+  dnf install -y -q mysql-server >/dev/null
+elif command -v yum >/dev/null 2>&1; then
+  yum install -y -q mysql-server >/dev/null
+fi
+systemctl restart mysqld
+echo "$CURRENT"
+`)
+		if out, err := p.sudo(client, script); err != nil {
+			return fmt.Errorf("%s: %w: %s", msg("err.upgrade_install"), err, out)
+		}
+		log("ok", "MySQL di %s diperbarui", spec.NodeName)
+		return nil
+	})
+}

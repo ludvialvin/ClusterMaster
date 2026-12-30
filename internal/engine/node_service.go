@@ -39,7 +39,7 @@ func (e *Engine) LoadClusterDetail(clusterID string, refresh bool) (*ClusterDeta
 	if c == nil {
 		return nil, e.errT("err.cluster_not_found")
 	}
-	prov := e.provisionerFor(c.Mode)
+	prov := e.provisionerForCluster(c)
 	views := make([]NodeView, len(c.Nodes))
 	type indexedInfo struct {
 		i    int
@@ -111,10 +111,9 @@ func (e *Engine) RefreshNodeInfo(clusterID, nodeID string) (*model.ServerInfo, e
 		return nil, e.errfT("err.node_offline_named", nd.Name)
 	}
 	spec := specForNode(c, nd, idx)
-	mode := c.Mode
 	e.mu.Unlock()
 
-	info, err := e.provisionerFor(mode).Inspect(e.ctx, spec)
+	info, err := e.provisionerForCluster(c).Inspect(e.ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +173,6 @@ func (e *Engine) GetNodeConfig(clusterID, nodeID string) (*NodeConfig, error) {
 		return nil, e.errfT("err.node_offline_named", nd.Name)
 	}
 	spec := specForNode(c, nd, idx)
-	mode := c.Mode
 	overrides := map[string]string{}
 	for k, v := range nd.Overrides {
 		overrides[k] = v
@@ -185,7 +183,7 @@ func (e *Engine) GetNodeConfig(clusterID, nodeID string) (*NodeConfig, error) {
 	}
 	e.mu.Unlock()
 
-	items, err := e.provisionerFor(mode).ShowConfig(e.ctx, spec)
+	items, err := e.provisionerForCluster(c).ShowConfig(e.ctx, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +244,6 @@ func (e *Engine) UpdateNodeConfig(clusterID, nodeID string, changes []ConfigChan
 		return nil, e.errT("err.cluster_busy")
 	}
 	spec := specForNode(c, nd, idx)
-	mode := c.Mode
 
 	title := e.tr("job.title.config_update", nd.Name)
 	job := e.createJobLocked(c, "action", "config", title, nd.ID)
@@ -259,7 +256,7 @@ func (e *Engine) UpdateNodeConfig(clusterID, nodeID string, changes []ConfigChan
 		defer e.wg.Done()
 		log := e.logger(job.ID)
 		e.jobLog(job.ID, "info", "log.config.applying", len(validated), spec.NodeName)
-		if err := e.provisionerFor(mode).ApplyConfig(e.ctx, spec, validated, log); err != nil {
+		if err := e.provisionerForCluster(c).ApplyConfig(e.ctx, spec, validated, log); err != nil {
 			e.failJob(job.ID, "%v", err)
 			e.mu.Lock()
 			if cl := e.findClusterLocked(clusterID); cl != nil {
@@ -326,6 +323,11 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 	if len(statement) > 256*1024 {
 		return nil, e.errT("err.sql_too_long")
 	}
+	// Pembatasan query console: mode hanya-baca dan batas waktu eksekusi.
+	qcfg := e.Settings().Query
+	if qcfg.ReadOnly && !allStatementsReadOnly(statement) {
+		return nil, e.errT("err.query_readonly")
+	}
 	e.mu.Lock()
 	c := e.findClusterLocked(clusterID)
 	if c == nil {
@@ -366,7 +368,14 @@ func (e *Engine) ExecuteQuery(clusterID, nodeID, statement string) (*model.Query
 		return e.runBatchQuery(clusterID, clusterName, nodeIDResolved, nodeName, mode, spec, statement)
 	}
 
-	res, err := e.provisionerFor(mode).RunQuery(e.ctx, spec, statement)
+	// Batas waktu eksekusi query bila diatur.
+	ctx := e.ctx
+	var cancel context.CancelFunc
+	if qcfg.TimeoutSeconds > 0 {
+		ctx, cancel = context.WithTimeout(e.ctx, time.Duration(qcfg.TimeoutSeconds)*time.Second)
+		defer cancel()
+	}
+	res, err := e.provisionerForCluster(c).RunQuery(ctx, spec, statement)
 	if err != nil {
 		e.queryLog.Add(model.QueryHistoryItem{
 			ClusterID: clusterID, ClusterName: clusterName,
@@ -406,10 +415,17 @@ func (e *Engine) runBatchQuery(clusterID, clusterName, nodeID, nodeName, mode st
 	if len(stmts) == 0 {
 		return nil, e.errT("err.sql_empty")
 	}
-	prov := e.provisionerFor(mode)
+	prov := e.provisionerForCluster(e.GetCluster(clusterID))
 	results := make([]*model.QueryResult, 0, len(stmts))
+	qcfg := e.Settings().Query
+	ctx := e.ctx
+	var cancel context.CancelFunc
+	if qcfg.TimeoutSeconds > 0 {
+		ctx, cancel = context.WithTimeout(e.ctx, time.Duration(qcfg.TimeoutSeconds)*time.Second)
+		defer cancel()
+	}
 	for i, s := range stmts {
-		res, err := prov.RunQuery(e.ctx, spec, s)
+		res, err := prov.RunQuery(ctx, spec, s)
 		if err != nil {
 			// Catat kegagalan lalu kembalikan hasil parsial + error.
 			e.queryLog.Add(model.QueryHistoryItem{

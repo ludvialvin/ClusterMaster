@@ -280,11 +280,27 @@ func (e *Engine) executeBackup(jobID, backupID, clusterID, targetID string, req 
 		return
 	}
 	spec := specForNode(c, nd, idx)
-	prov := e.provisionerFor(c.Mode)
+	prov := e.provisionerForCluster(c)
 	log := e.logger(jobID)
 
 	e.jobLog(jobID, "info", "log.backup.from_node", nd.Name, t.Name)
-	path, size, sum, err := prov.DumpDatabase(e.ctx, spec, req.Databases, log)
+	var path string
+	var size int64
+	var sum string
+	var err error
+	physical := false
+	if req.Physical {
+		// Physical backup hanya tersedia pada mode SSH (butuh xtrabackup di host).
+		if sshProv, ok := prov.(*SSHProvisioner); ok {
+			e.jobLog(jobID, "info", "log.backup.physical", nd.Name)
+			path, size, sum, err = sshProv.dumpPhysical(e.ctx, spec, log)
+			physical = true
+		} else {
+			err = errors.New(msg("err.xtrabackup_sandbox"))
+		}
+	} else {
+		path, size, sum, err = prov.DumpDatabase(e.ctx, spec, req.Databases, log)
+	}
 	if err != nil {
 		e.failBackup(jobID, backupID, err.Error())
 		return
@@ -297,7 +313,12 @@ func (e *Engine) executeBackup(jobID, backupID, clusterID, targetID string, req 
 		compression = "gzip"
 	}
 	fileName := fmt.Sprintf("%s-%s-%s.sql", c.Name, nd.Name, time.Now().Format("20060102-150405"))
-	if compression == "gzip" {
+	// Physical backup sudah berupa .tar.gz dari xtrabackup: jangan dikompresi
+	// ulang, dan beri ekstensi yang sesuai.
+	if physical {
+		compression = "gzip"
+		fileName = fmt.Sprintf("%s-%s-%s.tar.gz", c.Name, nd.Name, time.Now().Format("20060102-150405"))
+	} else if compression == "gzip" {
 		gzPath, gzSize, gzErr := gzipFile(path)
 		if gzErr != nil {
 			e.failBackup(jobID, backupID, "kompresi gzip gagal: "+gzErr.Error())
@@ -308,6 +329,18 @@ func (e *Engine) executeBackup(jobID, backupID, clusterID, targetID string, req 
 		fileName += ".gz"
 		e.jobLog(jobID, "info", "log.backup.gzip", model.HumanSize(size))
 	}
+	// Enkripsi GPG simetris bila diaktifkan di settings.
+	if e.Settings().Backup.Encrypt {
+		encPath, encSize, encErr := gpgEncrypt(path, e.backupPassphrase())
+		if encErr != nil {
+			e.failBackup(jobID, backupID, encErr.Error())
+			return
+		}
+		defer os.Remove(encPath)
+		path, size, sum = encPath, encSize, fileSHA256(encPath)
+		fileName += ".gpg"
+		e.jobLog(jobID, "info", "log.backup.encrypted", model.HumanSize(size))
+	}
 	loc, err := uploadBackup(t, path, fileName, log)
 	if err != nil {
 		e.failBackup(jobID, backupID, err.Error())
@@ -316,6 +349,9 @@ func (e *Engine) executeBackup(jobID, backupID, clusterID, targetID string, req 
 	e.setProgress(jobID, 95)
 
 	now := time.Now()
+	// PITR: rekam posisi binlog agar restore dapat dilanjutkan ke titik waktu
+	// tertentu. Kegagalan di sini tidak menggagalkan backup.
+	binlog, binlogErr := prov.BinlogPosition(e.ctx, spec)
 	e.mu.Lock()
 	b := e.findBackupLocked(backupID)
 	if b != nil {
@@ -324,8 +360,14 @@ func (e *Engine) executeBackup(jobID, backupID, clusterID, targetID string, req 
 		b.FileName, b.Location = fileName, loc
 		b.SizeBytes, b.Checksum = size, sum
 		b.Compression = compression
+		b.Physical = physical
 		b.FinishedAt = &now
 		b.DurationMS = now.Sub(b.StartedAt).Milliseconds()
+		if binlogErr == nil {
+			b.GTIDExecuted = binlog.GTIDExecuted
+			b.BinlogFile = binlog.File
+			b.BinlogPos = binlog.Position
+		}
 	}
 	if cl := e.findClusterLocked(clusterID); cl != nil {
 		if x, _ := e.findNodeLocked(cl, nd.ID); x != nil {
@@ -364,6 +406,13 @@ func (e *Engine) failBackup(jobID, backupID, msg string) {
 	e.failJob(jobID, "%s", msg)
 }
 
+// GetBackup mengembalikan salinan satu backup atau nil.
+func (e *Engine) GetBackup(id string) *model.Backup {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneJSON(e.findBackupLocked(id))
+}
+
 func (e *Engine) findBackupLocked(id string) *model.Backup {
 	for _, b := range e.st.Backups {
 		if b.ID == id {
@@ -398,13 +447,6 @@ func (e *Engine) ListBackups(clusterID string, limit int) []*model.Backup {
 		}
 	}
 	return out
-}
-
-// GetBackup mengembalikan satu backup.
-func (e *Engine) GetBackup(id string) *model.Backup {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return cloneJSON(e.findBackupLocked(id))
 }
 
 // RestoreBackup memulihkan backup ke cluster.
@@ -457,6 +499,18 @@ func (e *Engine) RestoreBackup(backupID, clusterID string) (*model.Job, error) {
 		if local != bCopy.Location && strings.HasPrefix(local, os.TempDir()) {
 			defer os.Remove(local)
 		}
+		// Bila backup terenkripsi (.gpg), dekripsi dulu ke file sementara.
+		if strings.HasSuffix(bCopy.FileName, ".gpg") {
+			dec, decErr := e.decryptBackupIfNeeded(local)
+			if decErr != nil {
+				e.failJob(job.ID, "%v", decErr)
+				return
+			}
+			if dec != local {
+				defer os.Remove(dec)
+			}
+			local = dec
+		}
 		cl := e.GetCluster(clusterID)
 		if cl == nil {
 			e.failJob(job.ID, "err.cluster_not_found")
@@ -473,7 +527,7 @@ func (e *Engine) RestoreBackup(backupID, clusterID string) (*model.Job, error) {
 			e.failJob(job.ID, "err.no_target_node")
 			return
 		}
-		if err := e.provisionerFor(cl.Mode).RestoreDatabase(e.ctx, specForNode(cl, nd, idx), local, log); err != nil {
+		if err := e.provisionerForCluster(cl).RestoreDatabase(e.ctx, specForNode(cl, nd, idx), local, log); err != nil {
 			e.failJob(job.ID, "%v", err)
 			return
 		}

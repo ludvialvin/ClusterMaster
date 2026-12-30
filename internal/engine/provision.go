@@ -134,12 +134,41 @@ type Provisioner interface {
 
 	// RestoreDatabase memulihkan dump SQL ke node.
 	RestoreDatabase(ctx context.Context, spec NodeSpec, dumpPath string, log LogFn) error
+
+	// UpgradeMySQL memasang versi MySQL baru pada host dan me-restart service.
+	UpgradeMySQL(ctx context.Context, spec NodeSpec, version string, log LogFn) error
+
+	// BinlogPosition mengembalikan posisi binlog (GTID terakhir dan file/pos)
+	// untuk point-in-time recovery.
+	BinlogPosition(ctx context.Context, spec NodeSpec) (BinlogPos, error)
 }
 
-// provisionerFor mengembalikan provisioner sesuai mode cluster.
+// BinlogPos adalah posisi binlog yang dipakai untuk PITR.
+type BinlogPos struct {
+	GTIDExecuted string
+	File         string
+	Position     int64
+}
+
+// provisionerFor mengembalikan provisioner sesuai mode cluster (MySQL).
 func (e *Engine) provisionerFor(mode string) Provisioner {
 	if p, ok := e.provs[mode]; ok {
 		return p
 	}
 	return e.provs[model.ModeSandbox]
+}
+
+// provisionerForCluster memilih provisioner berdasarkan mode DAN engine
+// database cluster: PostgreSQL memakai implementasi PostgreSQL masing-masing.
+func (e *Engine) provisionerForCluster(c *model.Cluster) Provisioner {
+	if c == nil {
+		return e.provisionerFor(model.ModeSandbox)
+	}
+	if model.EngineOf(c) == model.EnginePostgres {
+		if c.Mode == model.ModeSSH {
+			return e.postgresSSH
+		}
+		return e.postgresSandbox
+	}
+	return e.provisionerFor(c.Mode)
 }

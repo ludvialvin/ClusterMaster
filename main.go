@@ -28,6 +28,8 @@ func main() {
 		tlsCert   = flag.String("tls-cert", "", "path sertifikat TLS (PEM). Bila diisi bersama -tls-key, server memakai HTTPS")
 		tlsKey    = flag.String("tls-key", "", "path private key TLS (PEM)")
 		cfgPath   = flag.String("config", "", "path berkas konfigurasi (YAML atau JSON)")
+		adminUser = flag.String("admin-user", "", "nama akun admin yang dibuat saat start bila belum ada pengguna")
+		adminPass = flag.String("admin-password", "", "password akun admin awal (gunakan env CM_ADMIN_PASSWORD)")
 	)
 	flag.Parse()
 
@@ -90,6 +92,17 @@ func main() {
 
 	eng := engine.New(st, storer)
 	eng.Start()
+	// Buat akun admin awal bila diminta (lewat flag atau env).
+	adminU, adminP := *adminUser, *adminPass
+	if env := os.Getenv("CM_ADMIN_USER"); env != "" && adminU == "" {
+		adminU = env
+	}
+	if env := os.Getenv("CM_ADMIN_PASSWORD"); env != "" && adminP == "" {
+		adminP = env
+	}
+	if err := eng.EnsureAdmin(adminU, adminP); err != nil {
+		log.Printf("peringatan: gagal membuat admin awal: %v", err)
+	}
 	defer eng.Close()
 
 	srv, err := api.New(eng)

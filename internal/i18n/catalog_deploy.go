@@ -47,6 +47,9 @@ func init() {
 		"deploy.template.applied":              "Template applied: %s",
 		"deploy.submit":                        "Deploy cluster",
 		"deploy.remove_node":                   "Remove node",
+		"deploy.type.pg_desc":                  "PostgreSQL with streaming replication: one primary and read-only standbys kept in sync via WAL.",
+		"deploy.topology.pg_streaming":         "Streaming replication",
+		"deploy.topology.pg_streaming_desc":    "Standbys stream WAL from the primary; promote to fail over.",
 	})
 	register(ID, map[string]string{
 		"deploy.type.title":                    "Tipe cluster",
@@ -93,5 +96,8 @@ func init() {
 		"deploy.template.applied":              "Template diterapkan: %s",
 		"deploy.submit":                        "Deploy cluster",
 		"deploy.remove_node":                   "Hapus node",
+		"deploy.type.pg_desc":                  "PostgreSQL dengan streaming replication: satu primary dan standby read-only yang disinkronkan via WAL.",
+		"deploy.topology.pg_streaming":         "Streaming replication",
+		"deploy.topology.pg_streaming_desc":    "Standby men-stream WAL dari primary; promote untuk failover.",
 	})
 }

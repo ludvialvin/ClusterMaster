@@ -24,6 +24,9 @@ const (
 // Versions yang didukung (label; dipakai provisioner & UI).
 var SupportedVersions = []string{"8.4", "8.0", "9.x"}
 
+// PostgresVersions adalah versi PostgreSQL yang didukung.
+var PostgresVersions = []string{"16", "15", "14"}
+
 // NodeInput adalah input satu node dari form deploy.
 type NodeInput struct {
 	Name string `json:"name"`
@@ -33,7 +36,9 @@ type NodeInput struct {
 
 // DeployRequest adalah permintaan pembuatan cluster baru.
 type DeployRequest struct {
-	Name         string          `json:"name"`
+	Name string `json:"name"`
+	// Engine: "mysql" (default) atau "postgres".
+	Engine       string          `json:"engine,omitempty"`
 	Type         string          `json:"type"`
 	Topology     string          `json:"topology"`
 	Version      string          `json:"version"`
@@ -43,6 +48,14 @@ type DeployRequest struct {
 	ReplPassword string          `json:"repl_password"`
 	Nodes        []NodeInput     `json:"nodes"`
 	SSH          model.SSHConfig `json:"ssh"`
+	// BasePort adalah port MySQL node pertama (default 3306). Node berikutnya
+	// memakai port berurutan selama NodeInput.Port tidak diisi.
+	BasePort int `json:"base_port,omitempty"`
+	// GRPort adalah port group replication node pertama (default 33061).
+	GRPort int `json:"gr_port,omitempty"`
+	// ExtraParams adalah variabel MySQL tambahan yang diterapkan ke semua node
+	// setelah deployment (mis. {"innodb_flush_log_at_trx_commit":"1"}).
+	ExtraParams map[string]string `json:"extra_params,omitempty"`
 }
 
 // ActionRequest adalah permintaan aksi pada node / cluster.
@@ -51,6 +64,8 @@ type ActionRequest struct {
 	Action    string     `json:"action"`
 	NodeID    string     `json:"node_id"`
 	Node      *NodeInput `json:"node,omitempty"`
+	// Version adalah target versi MySQL untuk aksi upgrade.
+	Version string `json:"version,omitempty"`
 }
 
 // Validate memeriksa kelengkapan DeployRequest dan mengisi nilai default.
@@ -65,13 +80,21 @@ func (r *DeployRequest) normalizeAndValidate() error {
 	if r.Type == "" {
 		r.Type = model.TypeReplication
 	}
-	if r.Type != model.TypeReplication && r.Type != model.TypeGroupReplication {
+	if !model.IsPostgresType(r.Type) && r.Type != model.TypeReplication && r.Type != model.TypeGroupReplication {
 		return errors.New(msg("err.type_invalid"))
 	}
+	if model.IsPostgresType(r.Type) {
+		r.Engine = model.EnginePostgres
+	} else {
+		r.Engine = model.NormalizeEngine(r.Engine)
+	}
 	if r.Topology == "" {
-		if r.Type == model.TypeReplication {
+		switch {
+		case model.IsPostgresType(r.Type):
 			r.Topology = model.TopologyAsync
-		} else {
+		case r.Type == model.TypeReplication:
+			r.Topology = model.TopologyAsync
+		default:
 			r.Topology = model.TopologySinglePrimary
 		}
 	}
@@ -85,18 +108,27 @@ func (r *DeployRequest) normalizeAndValidate() error {
 			return errors.New(msg("err.topology_group_invalid"))
 		}
 	}
+	// Versi didukung bergantung pada engine: MySQL 8.x/9.x, PostgreSQL 14-16.
+	versions := SupportedVersions
+	if r.Engine == model.EnginePostgres {
+		versions = PostgresVersions
+	}
 	if r.Version == "" {
-		r.Version = "8.4"
+		if r.Engine == model.EnginePostgres {
+			r.Version = PostgresVersions[0]
+		} else {
+			r.Version = "8.4"
+		}
 	}
 	validVersion := false
-	for _, v := range SupportedVersions {
+	for _, v := range versions {
 		if v == r.Version {
 			validVersion = true
 			break
 		}
 	}
 	if !validVersion {
-		return errors.New(msg("err.version_unsupported", strings.Join(SupportedVersions, ", ")))
+		return errors.New(msg("err.version_unsupported", strings.Join(versions, ", ")))
 	}
 	if r.Mode == "" {
 		r.Mode = model.ModeSandbox
@@ -118,6 +150,27 @@ func (r *DeployRequest) normalizeAndValidate() error {
 	}
 	seenNames := map[string]bool{}
 	seenHosts := map[string]bool{}
+	// Port dasar: node tanpa port eksplisit memakai BasePort + indeks.
+	basePort := r.BasePort
+	if basePort == 0 {
+		basePort = 3306
+	}
+	r.BasePort = basePort
+	if basePort < 1 || basePort > 65000 {
+		return errors.New(msg("err.base_port_invalid"))
+	}
+	if r.GRPort == 0 {
+		r.GRPort = 33061
+	}
+	if r.GRPort < 1 || r.GRPort > 65000 {
+		return errors.New(msg("err.gr_port_invalid"))
+	}
+	// Validasi variabel tambahan sejak awal (nama dikenal & nilai valid).
+	for name := range r.ExtraParams {
+		if _, ok := ConfigDefinition(name); !ok {
+			return errors.New(msg("err.config_var_unknown", name))
+		}
+	}
 	for i := range r.Nodes {
 		nd := &r.Nodes[i]
 		nd.Name = strings.TrimSpace(strings.ToLower(nd.Name))
@@ -147,7 +200,7 @@ func (r *DeployRequest) normalizeAndValidate() error {
 		}
 		seenHosts[nd.Host] = true
 		if nd.Port == 0 {
-			nd.Port = 3306
+			nd.Port = basePort + i
 		}
 		if nd.Port < 1 || nd.Port > 65535 {
 			return errors.New(msg("err.node_port_invalid", nd.Name))
@@ -183,6 +236,7 @@ func (e *Engine) Deploy(req DeployRequest) (*model.Cluster, *model.Job, error) {
 		Type:         req.Type,
 		Topology:     req.Topology,
 		Version:      req.Version,
+		Engine:       model.NormalizeEngine(req.Engine),
 		Mode:         req.Mode,
 		Status:       model.StatusDeploying,
 		StatusReason: "sedang melakukan deployment",
@@ -191,12 +245,13 @@ func (e *Engine) Deploy(req DeployRequest) (*model.Cluster, *model.Job, error) {
 		Nodes:        []*model.Node{},
 		SSH:          req.SSH,
 		Config: model.ClusterConfig{
-			BasePort:     3306,
-			GRPort:       33061,
+			BasePort:     req.BasePort,
+			GRPort:       req.GRPort,
 			ReplUser:     req.ReplUser,
 			ReplPassword: req.ReplPassword,
 			RootPassword: req.RootPassword,
 			GroupName:    randomUUID(),
+			ExtraParams:  req.ExtraParams,
 		},
 	}
 	for i, in := range req.Nodes {
@@ -206,6 +261,10 @@ func (e *Engine) Deploy(req DeployRequest) (*model.Cluster, *model.Job, error) {
 		}
 		if req.Type == model.TypeGroupReplication && req.Topology == model.TopologyMultiPrimary {
 			role = model.RoleMember
+		}
+		// PostgreSQL: node non-primary disebut standby.
+		if model.IsPostgresType(req.Type) && i > 0 {
+			role = model.RoleStandby
 		}
 		c.Nodes = append(c.Nodes, &model.Node{
 			ID:           newID("nd"),
@@ -252,7 +311,7 @@ func (e *Engine) runDeploy(jobID, clusterID string) {
 		return
 	}
 	lang := e.Lang()
-	prov := e.provisionerFor(c.Mode)
+	prov := e.provisionerForCluster(c)
 	nodes := c.Nodes
 	total := len(nodes)*3 + 3
 	done := 0
@@ -316,13 +375,24 @@ func (e *Engine) runDeploy(jobID, clusterID string) {
 		step()
 	}
 
-	if c.Type == model.TypeReplication {
+	// PostgreSQL streaming replication memakai alur primary/standby yang sama
+	// dengan replication MySQL.
+	if c.Type == model.TypeReplication || model.EngineOf(c) == model.EnginePostgres {
 		if err := e.finishReplicationDeploy(jobID, clusterID, prov, &done, total); err != nil {
 			abort(nil, err)
 			return
 		}
 	} else {
 		if err := e.finishGroupDeploy(jobID, clusterID, prov, &done, total); err != nil {
+			abort(nil, err)
+			return
+		}
+	}
+
+	// Variabel MySQL tambahan (konfigurasi lanjutan per cluster) diterapkan ke
+	// semua node setelah cluster terbentuk.
+	if len(c.Config.ExtraParams) > 0 {
+		if err := e.applyExtraParams(jobID, clusterID, prov, c); err != nil {
 			abort(nil, err)
 			return
 		}
@@ -348,6 +418,26 @@ func (e *Engine) runDeploy(jobID, clusterID string) {
 	e.broadcast("cluster", summary)
 	e.finishJob(jobID, model.JobSuccess, "")
 	e.jobLog(jobID, "ok", "log.deploy.done", c.Name, cl.Status)
+}
+
+// applyExtraParams menerapkan variabel MySQL tambahan dari ClusterConfig ke
+// semua node cluster, setelah node online. Dipakai saat deploy.
+func (e *Engine) applyExtraParams(jobID, clusterID string, prov Provisioner, c *model.Cluster) error {
+	if len(c.Config.ExtraParams) == 0 {
+		return nil
+	}
+	log := e.logger(jobID)
+	for i, nd := range c.Nodes {
+		if nd == nil {
+			continue
+		}
+		spec := specForNode(c, nd, i)
+		e.jobLog(jobID, "info", "log.deploy.extra_params", nd.Name, len(c.Config.ExtraParams))
+		if err := prov.ApplyConfig(e.ctx, spec, c.Config.ExtraParams, log); err != nil {
+			return e.wrapErr("err.node_wrap", nd.Name, err)
+		}
+	}
+	return nil
 }
 
 // finishReplicationDeploy menyiapkan primary & replica pada cluster replication.
@@ -377,7 +467,11 @@ func (e *Engine) finishReplicationDeploy(jobID, clusterID string, prov Provision
 		e.mu.Lock()
 		if cl := e.findClusterLocked(clusterID); cl != nil {
 			if nd, _ := e.findNodeLocked(cl, rep.ID); nd != nil {
-				nd.Role = model.RoleReplica
+				if model.IsPostgresType(cl.Type) {
+					nd.Role = model.RoleStandby
+				} else {
+					nd.Role = model.RoleReplica
+				}
 			}
 			cl.PrimaryNodeID = primary.ID
 		}
@@ -472,7 +566,7 @@ func (e *Engine) logger(jobID string) LogFn {
 
 var validActions = map[string]bool{
 	"start": true, "stop": true, "restart": true, "promote": true, "rescan": true,
-	"add_node": true, "remove_node": true, "destroy": true,
+	"add_node": true, "remove_node": true, "upgrade": true, "destroy": true,
 }
 
 // Action menjalankan aksi pada cluster dan mengembalikan job yang dibuat.
@@ -509,7 +603,7 @@ func (e *Engine) Action(clusterID string, req ActionRequest) (*model.Job, error)
 		title = fmt.Sprintf("%s %s", e.actionVerb(req.Action), nd.Name)
 		target = nd.ID
 		if req.Action == "promote" {
-			if !c.IsReplication() && !c.IsSinglePrimary() {
+			if !c.IsReplication() && !c.IsSinglePrimary() && !c.IsPostgres() {
 				e.mu.Unlock()
 				return nil, e.errT("err.promote_not_supported")
 			}
@@ -520,6 +614,22 @@ func (e *Engine) Action(clusterID string, req ActionRequest) (*model.Job, error)
 		}
 	case "rescan":
 		title = e.tr("job.title.rescan")
+	case "upgrade":
+		if req.Version == "" {
+			e.mu.Unlock()
+			return nil, e.errT("err.upgrade_version_required")
+		}
+		ok := false
+		for _, v := range SupportedVersions {
+			if v == req.Version {
+				ok = true
+			}
+		}
+		if !ok {
+			e.mu.Unlock()
+			return nil, errors.New(msg("err.version_unsupported", strings.Join(SupportedVersions, ", ")))
+		}
+		title = e.tr("job.title.upgrade", c.Name)
 	case "remove_node":
 		nd, _ = e.findNodeLocked(c, req.NodeID)
 		if nd == nil {
@@ -633,7 +743,7 @@ func (e *Engine) runAction(jobID, clusterID string, req ActionRequest) {
 		e.failJob(jobID, "cluster tidak ditemukan")
 		return
 	}
-	prov := e.provisionerFor(c.Mode)
+	prov := e.provisionerForCluster(c)
 
 	switch req.Action {
 	case "add_node":
@@ -642,6 +752,10 @@ func (e *Engine) runAction(jobID, clusterID string, req ActionRequest) {
 		}
 	case "remove_node":
 		if err := e.runRemoveNode(jobID, clusterID, prov, req); err != nil {
+			e.abortAction(jobID, clusterID, err)
+		}
+	case "upgrade":
+		if err := e.runUpgrade(jobID, clusterID, UpgradeRequest{Version: req.Version}); err != nil {
 			e.abortAction(jobID, clusterID, err)
 		}
 	default:
@@ -1009,7 +1123,7 @@ func (e *Engine) runDestroy(jobID, clusterID string) {
 		e.failJob(jobID, "cluster tidak ditemukan")
 		return
 	}
-	prov := e.provisionerFor(c.Mode)
+	prov := e.provisionerForCluster(c)
 	log := e.logger(jobID)
 	for i, nd := range c.Nodes {
 		if nd.Status != model.NodeOnline {

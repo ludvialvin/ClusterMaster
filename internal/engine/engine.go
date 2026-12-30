@@ -91,6 +91,13 @@ type Engine struct {
 	// queryLog menyimpan riwayat query console (in-memory, dibatasi).
 	queryLog *model.QueryHistory
 
+	// auditLog mencatat aksi berdampak untuk penelusuran.
+	auditLog *model.AuditLog
+
+	// provisioner PostgreSQL (sandbox & SSH).
+	postgresSandbox *PostgresSandboxProvisioner
+	postgresSSH     Provisioner
+
 	// notifier mengirim event ke webhook sesuai settings.webhook.
 	notifier *notify.Client
 
@@ -105,17 +112,20 @@ func New(st *model.State, storer *store.Store) *Engine {
 	normalizeState(st)
 	sbx := NewSandboxProvisioner()
 	e := &Engine{
-		ctx:     ctx,
-		cancel:  cancel,
-		st:      st,
-		store:   storer,
-		hub:     NewHub(),
-		sandbox: sbx,
+		ctx:             ctx,
+		cancel:          cancel,
+		st:              st,
+		store:           storer,
+		hub:             NewHub(),
+		sandbox:         sbx,
+		postgresSandbox: NewPostgresSandboxProvisioner(),
+		postgresSSH:     NewPostgresSSHProvisioner(),
 		provs: map[string]Provisioner{
 			model.ModeSandbox: sbx,
 			model.ModeSSH:     NewSSHProvisioner(),
 		},
 		queryLog: model.NewQueryHistory(),
+		auditLog: model.NewAuditLog(),
 		notifier: notify.NewClient(),
 	}
 	e.reconcile()
@@ -193,6 +203,8 @@ func (e *Engine) reconcile() {
 func (e *Engine) Start() {
 	e.wg.Add(1)
 	go e.monitorLoop()
+	e.wg.Add(1)
+	go e.monitorLoopSSH()
 	e.startScheduler()
 }
 
@@ -749,4 +761,31 @@ func (e *Engine) failJob(jobID, format string, args ...any) {
 	msg := e.render(format, args...)
 	e.jobLog(jobID, "error", "%s", msg)
 	e.finishJob(jobID, model.JobFailed, msg)
+}
+
+// Audit mengembalikan catatan audit (terbaru dulu), dengan penyaringan opsional.
+func (e *Engine) Audit(action, clusterID string, onlyFailed bool, limit int) []model.AuditEntry {
+	return e.auditLog.Filter(action, clusterID, onlyFailed, limit)
+}
+
+// ClearAudit mengosongkan catatan audit.
+func (e *Engine) ClearAudit() { e.auditLog.Clear() }
+
+// recordAudit menambahkan satu entri audit. Aman dipanggil tanpa lock.
+// Dengan autentikasi nanti, actor dapat diisi nama pengguna; saat ini memakai
+// alamat klien atau "local".
+// RecordAudit mencatat satu entri audit dari lapisan API.
+func (e *Engine) RecordAudit(entry model.AuditEntry) { e.recordAudit(entry) }
+
+func (e *Engine) recordAudit(entry model.AuditEntry) {
+	if entry.ID == "" {
+		entry.ID = newID("aud")
+	}
+	if entry.Time.IsZero() {
+		entry.Time = time.Now()
+	}
+	if entry.Actor == "" {
+		entry.Actor = "local"
+	}
+	e.auditLog.Add(entry)
 }

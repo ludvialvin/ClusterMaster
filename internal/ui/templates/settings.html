@@ -113,6 +113,52 @@
         </div>
       </div>
     </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.backup.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.backup.hint"}}</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" id="set-backup-encrypt" name="backup_encrypt" class="h-4 w-4 rounded border-white/20 bg-ink-950" {{if .Settings.Backup.Encrypt}}checked{{end}}>{{t "settings.backup.encrypt"}}
+        </label>
+        <div>
+          <label class="label" for="set-backup-passphrase">{{t "settings.backup.passphrase"}}</label>
+          <input class="input" id="set-backup-passphrase" name="backup_passphrase" type="password" value="" autocomplete="new-password" placeholder="{{if .HasBackupPassphrase}}{{t "settings.backup.passphrase_stored"}}{{else}}{{t "settings.backup.passphrase_empty"}}{{end}}">
+        </div>
+      </div>
+    </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.query.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.query.hint"}}</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" id="set-query-readonly" name="query_readonly" class="h-4 w-4 rounded border-white/20 bg-ink-950" {{if .Settings.Query.ReadOnly}}checked{{end}}>{{t "settings.query.read_only"}}
+        </label>
+        <div>
+          <label class="label" for="set-query-timeout">{{t "settings.query.timeout"}}</label>
+          <input class="input" id="set-query-timeout" name="query_timeout" type="number" min="0" value="{{.Settings.Query.TimeoutSeconds}}" placeholder="0">
+        </div>
+      </div>
+    </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.monitor.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.monitor.hint"}}</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" id="set-monitor-enabled" name="monitor_enabled" class="h-4 w-4 rounded border-white/20 bg-ink-950" {{if .Settings.Monitor.Enabled}}checked{{end}}>{{t "settings.monitor.enable"}}
+        </label>
+        <div>
+          <label class="label" for="set-monitor-interval">{{t "settings.monitor.interval"}}</label>
+          <input class="input" id="set-monitor-interval" name="monitor_interval" type="number" min="10" value="{{.Settings.Monitor.IntervalSeconds}}" placeholder="30">
+        </div>
+      </div>
+      <div class="mt-4 border-t border-white/5 pt-3">
+        <p class="text-xs font-semibold text-slate-300">{{t "settings.failover.title"}}</p>
+        <p class="mt-1 text-[11px] text-slate-500">{{t "settings.failover.hint"}}</p>
+        <label class="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <input type="checkbox" id="set-failover-auto" name="failover_auto" class="h-4 w-4 rounded border-white/20 bg-ink-950" {{if .Settings.Failover.Auto}}checked{{end}}>{{t "settings.failover.auto"}}
+        </label>
+      </div>
+    </div>
     <div class="flex items-center justify-end gap-3">
       <span id="settings-msg" class="hidden text-xs text-emerald-400">{{t "settings.saved"}}</span>
       <button type="submit" class="btn btn-primary">{{t "settings.save"}}</button>

@@ -118,6 +118,19 @@ func parseTemplates(lang string) (*template.Template, error) {
 
 // Render merender halaman "page" (nama template, mis. "dashboard") dengan layout
 // memakai bahasa lang.
+// RenderStandalone merender satu template tanpa layout (mis. halaman login).
+func (r *Renderer) RenderStandalone(lang, name string, data map[string]any) ([]byte, error) {
+	var buf bytes.Buffer
+	tpl, ok := r.tpl[i18n.Normalize(lang)]
+	if !ok {
+		tpl = r.tpl[i18n.Default]
+	}
+	if err := tpl.ExecuteTemplate(&buf, name, data); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
 func (r *Renderer) Render(lang, page string, data map[string]any) ([]byte, error) {
 	var buf bytes.Buffer
 	// layout memanggil sub-template dengan nama page.

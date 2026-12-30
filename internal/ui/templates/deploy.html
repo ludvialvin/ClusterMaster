@@ -50,6 +50,16 @@
             <p class="mt-2 text-xs leading-relaxed text-slate-400">{{t "deploy.type.gr_desc"}}</p>
           </div>
         </label>
+        <label class="cursor-pointer sm:col-span-2">
+          <input type="radio" name="type" value="postgres_streaming" class="peer sr-only" {{if eq .PresetType "postgres_streaming"}}checked{{end}}>
+          <div class="h-full rounded-2xl border border-white/10 bg-white/[0.02] p-4 transition hover:border-white/20 peer-checked:border-emerald-400/50 peer-checked:bg-emerald-500/[0.07] peer-checked:ring-1 peer-checked:ring-emerald-400/20">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold text-white">{{t "type.postgres_streaming"}}</span>
+              <span class="badge border-emerald-500/30 bg-emerald-500/10 text-emerald-300">PostgreSQL</span>
+            </div>
+            <p class="mt-2 text-xs leading-relaxed text-slate-400">{{t "deploy.type.pg_desc"}}</p>
+          </div>
+        </label>
       </div>
 
       <div class="mt-5">
@@ -83,6 +93,13 @@
               <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.multi_desc"}}</p>
             </div>
           </label>
+          <label class="cursor-pointer" data-topo-for="postgres_streaming">
+            <input type="radio" name="topology" value="async" class="peer sr-only" {{if eq .PresetTopology "async"}}checked{{end}}>
+            <div class="rounded-xl border border-white/10 bg-white/[0.02] p-3 transition peer-checked:border-emerald-400/50 peer-checked:bg-emerald-500/[0.07]">
+              <p class="text-sm font-medium text-slate-200">{{t "deploy.topology.pg_streaming"}}</p>
+              <p class="mt-1 text-[11px] text-slate-500">{{t "deploy.topology.pg_streaming_desc"}}</p>
+            </div>
+          </label>
         </div>
       </div>
     </section>
@@ -106,6 +123,9 @@
           <label class="label" for="cluster-version">{{t "deploy.version.label"}}</label>
           <select class="input" id="cluster-version" name="version">
             {{range .Versions}}<option value="{{.}}" {{if eq . $.PresetVersion}}selected{{end}}>MySQL {{.}}</option>{{end}}
+          </select>
+          <select class="input mt-2 hidden" id="cluster-version-pg" disabled>
+            {{range .PostgresVersions}}<option value="{{.}}" {{if eq . $.PresetVersion}}selected{{end}}>PostgreSQL {{.}}</option>{{end}}
           </select>
         </div>
       </div>

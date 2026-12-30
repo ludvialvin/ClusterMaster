@@ -107,7 +107,7 @@ func BuildClusterViewLang(lang string, c *model.Cluster, jobs []*model.Job, even
 	c.LastQPS = last.QPS
 	c.LastConn = last.Conn
 	v.TopologySVG = template.HTML(RenderTopologyLang(lang, c))
-	v.CanPromote = c.IsReplication() || c.IsSinglePrimary()
+	v.CanPromote = c.IsReplication() || c.IsSinglePrimary() || c.IsPostgres()
 	if c.IsGroupReplication() {
 		total := c.TotalCount()
 		major := total/2 + 1

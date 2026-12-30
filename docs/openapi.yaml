@@ -12,11 +12,14 @@ info:
   license:
     name: Internal
 
+security:
+  - cookieAuth: []
 servers:
   - url: http://localhost:8080
     description: Server lokal
 
 tags:
+  - name: Auth
   - name: Health
   - name: Clusters
   - name: Nodes
@@ -121,6 +124,161 @@ paths:
         "200":
           description: Template dihapus
 
+  /api/audit:
+    get:
+      tags: [History]
+      summary: Audit log
+      parameters:
+        - name: action
+          in: query
+          schema: { type: string, example: query }
+        - name: cluster
+          in: query
+          schema: { type: string }
+        - name: failed
+          in: query
+          schema: { type: string, enum: ["1", "true"] }
+        - name: limit
+          in: query
+          schema: { type: integer, maximum: 1000 }
+      responses:
+        "200":
+          description: Daftar entri audit (terbaru dulu)
+    delete:
+      tags: [History]
+      summary: Kosongkan audit log
+      responses:
+        "200":
+          description: Audit log dikosongkan
+
+  /api/failover:
+    get:
+      tags: [Clusters]
+      summary: Status failover semua cluster
+      responses:
+        "200":
+          description: Daftar status failover
+  /api/clusters/{id}/failover:
+    get:
+      tags: [Clusters]
+      summary: Status failover satu cluster
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+      responses:
+        "200":
+          description: Status failover (primary_missing + kandidat)
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/clusters/{id}/pitr:
+    get:
+      tags: [Backups]
+      summary: Posisi binlog terkini untuk PITR
+      parameters:
+        - $ref: "#/components/parameters/ClusterID"
+        - name: node
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: GTID dan posisi binlog
+  /api/backups/{id}/pitr:
+    get:
+      tags: [Backups]
+      summary: Panduan restore point-in-time
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: until
+          in: query
+          schema: { type: string, example: "2026-12-30 10:15:00" }
+      responses:
+        "200":
+          description: Langkah restore PITR
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: Login berhasil (cookie sesi dipasang)
+        "401":
+          description: Kredensial salah
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      responses:
+        "200":
+          description: Sesi dihapus
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Info sesi aktif
+      responses:
+        "200":
+          description: Sesi saat ini atau authenticated=false
+  /api/users:
+    get:
+      tags: [Auth]
+      summary: Daftar pengguna (admin)
+      responses:
+        "200":
+          description: Daftar pengguna tanpa hash
+        "403": { description: Butuh peran admin }
+    post:
+      tags: [Auth]
+      summary: Buat pengguna (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, writeOnly: true }
+                role: { type: string, enum: [admin, viewer] }
+      responses:
+        "201":
+          description: Pengguna dibuat
+  /api/users/{username}:
+    put:
+      tags: [Auth]
+      summary: Ubah pengguna (admin)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Pengguna diperbarui
+    delete:
+      tags: [Auth]
+      summary: Hapus pengguna (admin)
+      parameters:
+        - name: username
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Pengguna dihapus
+
   /api/settings:
     get:
       tags: [Settings]
@@ -158,6 +316,25 @@ paths:
                     format: { type: string, enum: [generic, slack, discord] }
                     enabled: { type: boolean }
                     only_error: { type: boolean }
+                backup:
+                  type: object
+                  properties:
+                    encrypt: { type: boolean }
+                    passphrase: { type: string, writeOnly: true }
+                query:
+                  type: object
+                  properties:
+                    read_only: { type: boolean }
+                    timeout_seconds: { type: integer, description: "0 = tanpa batas" }
+                monitor:
+                  type: object
+                  properties:
+                    enabled: { type: boolean }
+                    interval_seconds: { type: integer, minimum: 10 }
+                failover:
+                  type: object
+                  properties:
+                    auto: { type: boolean }
       responses:
         "200":
           description: Pengaturan baru
@@ -198,6 +375,12 @@ paths:
                 nodes:
                   type: array
                   items: { $ref: "#/components/schemas/NodeInput" }
+                base_port: { type: integer, example: 3306, description: "Port MySQL node pertama; node berikutnya berurutan." }
+                gr_port: { type: integer, example: 33061 }
+                extra_params:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: Variabel MySQL tambahan untuk semua node.
       responses:
         "202":
           description: Deployment dimulai
@@ -615,6 +798,11 @@ paths:
           description: Job dimulai
 
 components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: cm_session
   parameters:
     ClusterID:
       name: id

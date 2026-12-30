@@ -444,6 +444,18 @@
       }
     }
 
+    // Tukar select versi MySQL <-> PostgreSQL sesuai tipe cluster.
+    function syncVersion() {
+      const isPg = currentType().startsWith("postgres_");
+      const my = $("#cluster-version");
+      const pg = $("#cluster-version-pg");
+      if (!my || !pg) return;
+      my.classList.toggle("hidden", isPg);
+      pg.classList.toggle("hidden", !isPg);
+      my.disabled = isPg;
+      pg.disabled = !isPg;
+    }
+
     function syncMode() {
       const checked = modeRadios.find((r) => r.checked);
       const mode = checked ? checked.value : "sandbox";
@@ -451,7 +463,12 @@
       // tampilkan field SSH juga di sandbox? sembunyikan.
     }
 
-    typeRadios.forEach((r) => r.addEventListener("change", syncTopology));
+    typeRadios.forEach((r) =>
+      r.addEventListener("change", () => {
+        syncTopology();
+        syncVersion();
+      })
+    );
     modeRadios.forEach((r) => r.addEventListener("change", syncMode));
 
     $("#add-node-row")?.addEventListener("click", () => {
@@ -485,17 +502,23 @@
       const submit = $("#deploy-submit");
       submit.disabled = true;
 
+      // PostgreSQL memakai port bawaan 5432; MySQL 3306.
+      const isPg = currentType().startsWith("postgres_");
+      const defPort = isPg ? 5432 : 3306;
       const nodes = $$("#node-list > div").map((row) => ({
         name: ($('[name="node_name"]', row).value || "").trim(),
         host: ($('[name="node_host"]', row).value || "").trim(),
-        port: parseInt($('[name="node_port"]', row).value, 10) || 3306,
+        port: parseInt($('[name="node_port"]', row).value, 10) || defPort,
       }));
 
       const payload = {
         name: ($("#cluster-name").value || "").trim().toLowerCase(),
         type: currentType(),
-        topology: (topoRadios.find((r) => r.checked) || {}).value || "",
-        version: $("#cluster-version").value,
+        engine: currentType().startsWith("postgres_") ? "postgres" : "mysql",
+        topology: (topoRadios.find((r) => r.checked) || {}).value || "async",
+        version: currentType().startsWith("postgres_")
+          ? ($("#cluster-version-pg") || {}).value
+          : ($("#cluster-version") || {}).value,
         mode: ((modeRadios.find((r) => r.checked) || {}).value) || "sandbox",
         repl_user: ($("#repl-user").value || "repl").trim(),
         repl_password: ($("#repl-pass").value || "").trim(),
@@ -527,6 +550,7 @@
     });
 
     syncTopology();
+    syncVersion();
     syncMode();
   }
 
@@ -555,6 +579,25 @@
             format: whFormat,
             enabled: $("#set-webhook-enabled") ? $("#set-webhook-enabled").checked : false,
             only_error: $("#set-webhook-only-error") ? $("#set-webhook-only-error").checked : false,
+          },
+          backup: {
+            encrypt: $("#set-backup-encrypt") ? $("#set-backup-encrypt").checked : false,
+            passphrase: $("#set-backup-passphrase") ? $("#set-backup-passphrase").value : "",
+          },
+          query: {
+            read_only: $("#set-query-readonly") ? $("#set-query-readonly").checked : false,
+            timeout_seconds: $("#set-query-timeout")
+              ? parseInt($("#set-query-timeout").value, 10) || 0
+              : 0,
+          },
+          monitor: {
+            enabled: $("#set-monitor-enabled") ? $("#set-monitor-enabled").checked : false,
+            interval_seconds: $("#set-monitor-interval")
+              ? parseInt($("#set-monitor-interval").value, 10) || 0
+              : 0,
+          },
+          failover: {
+            auto: $("#set-failover-auto") ? $("#set-failover-auto").checked : false,
           },
         });
         const msg = $("#settings-msg");

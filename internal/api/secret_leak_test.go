@@ -147,3 +147,58 @@ func TestClusterAPIHidesPasswords(t *testing.T) {
 		t.Error("GET /api/clusters membocorkan password cluster")
 	}
 }
+
+// TestBackupPassphraseNeverLeaks memastikan passphrase enkripsi backup tidak
+// pernah dikirim ke browser (halaman Settings maupun API).
+func TestBackupPassphraseNeverLeaks(t *testing.T) {
+	ts, eng := newTestServer(t)
+
+	const phrase = "passphrase-sangat-rahasia-42"
+	code, out := doJSON(t, "PUT", ts.URL+"/api/settings", map[string]any{
+		"backup": map[string]any{"encrypt": true, "passphrase": phrase},
+	})
+	if code != 200 {
+		t.Fatalf("update settings: %d %v", code, out)
+	}
+	// Nilai tersimpan di engine (dipakai untuk enkripsi).
+	if got := eng.Settings().Backup.Passphrase; got != phrase {
+		t.Fatalf("passphrase tidak tersimpan: %q", got)
+	}
+
+	// API tidak boleh memuatnya.
+	_, got := doJSON(t, "GET", ts.URL+"/api/settings", nil)
+	if s := jsonString(t, got); strings.Contains(s, phrase) {
+		t.Error("API membocorkan passphrase backup")
+	}
+
+	// Halaman Settings juga tidak.
+	resp, err := http.Get(ts.URL + "/settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(body), phrase) {
+		t.Error("halaman settings membocorkan passphrase backup")
+	}
+}
+
+// TestBackupPassphraseEmptyKeepsStored memastikan menyimpan settings tanpa
+// passphrase tidak menghapus nilai yang sudah ada.
+func TestBackupPassphraseEmptyKeepsStored(t *testing.T) {
+	ts, eng := newTestServer(t)
+
+	const phrase = "tetap-ada"
+	doJSON(t, "PUT", ts.URL+"/api/settings", map[string]any{
+		"backup": map[string]any{"encrypt": true, "passphrase": phrase},
+	})
+	code, _ := doJSON(t, "PUT", ts.URL+"/api/settings", map[string]any{
+		"backup": map[string]any{"encrypt": true, "passphrase": ""},
+	})
+	if code != 200 {
+		t.Fatalf("update kedua: %d", code)
+	}
+	if got := eng.Settings().Backup.Passphrase; got != phrase {
+		t.Fatalf("passphrase hilang: %q", got)
+	}
+}

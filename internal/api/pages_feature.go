@@ -80,7 +80,7 @@ func (s *Server) pageNodeDetail(w http.ResponseWriter, r *http.Request) {
 		"Nodes":      detail.NodeViews,
 		"CanPromote": selected.CanBePrimary,
 	}
-	s.render(w, http.StatusOK, "node", ui.Layout(s.lang(), "cluster", selected.Name, c.Name, s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "node", ui.Layout(s.lang(), "cluster", selected.Name, c.Name, s.engineMode(), s.theme(), data))
 }
 
 // pageClusterBackup menampilkan halaman backup untuk satu cluster.
@@ -99,7 +99,7 @@ func (s *Server) pageClusterBackup(w http.ResponseWriter, r *http.Request) {
 		"Schedules":  s.scheduleSummaries(id),
 		"PresetType": strings.TrimSpace(r.URL.Query().Get("type")),
 	}
-	s.render(w, http.StatusOK, "backup", ui.Layout(s.lang(), "cluster", s.tr("page.backup.title"), c.Name, s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "backup", ui.Layout(s.lang(), "cluster", s.tr("page.backup.title"), c.Name, s.engineMode(), s.theme(), data))
 }
 
 // pageBackups menampilkan semua target & riwayat backup lintas cluster.
@@ -116,5 +116,5 @@ func (s *Server) pageBackups(w http.ResponseWriter, r *http.Request) {
 		"Page":      backupsPage,
 		"Query":     q,
 	}
-	s.render(w, http.StatusOK, "backups", ui.Layout(s.lang(), "backups", s.tr("page.backups.title"), s.tr("page.backups.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "backups", ui.Layout(s.lang(), "backups", s.tr("page.backups.title"), s.tr("page.backups.sub"), s.engineMode(), s.theme(), data))
 }

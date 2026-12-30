@@ -134,6 +134,19 @@ type Backup struct {
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 	Error       string     `json:"error,omitempty"`
 	Checksum    string     `json:"checksum,omitempty"`
+
+	// PITR: posisi binlog saat backup dibuat, untuk point-in-time recovery.
+	GTIDExecuted string `json:"gtid_executed,omitempty"`
+	BinlogFile   string `json:"binlog_file,omitempty"`
+	BinlogPos    int64  `json:"binlog_pos,omitempty"`
+
+	// Physical menandai backup dibuat dengan xtrabackup (bukan mysqldump).
+	Physical bool `json:"physical,omitempty"`
+}
+
+// HasPITR melaporkan apakah posisi binlog tercatat pada backup ini.
+func (b *Backup) HasPITR() bool {
+	return b != nil && (b.BinlogFile != "" || b.GTIDExecuted != "")
 }
 
 // BackupRequest adalah permintaan menjalankan backup manual.

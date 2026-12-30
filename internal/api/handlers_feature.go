@@ -62,6 +62,8 @@ func (s *Server) apiUpdateNodeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, err := s.eng.UpdateNodeConfig(r.PathValue("id"), r.PathValue("nodeID"), changes)
+	s.auditAction(r, "config_update", r.PathValue("id"), r.PathValue("nodeID"),
+		configChangesSummary(changes), err == nil, err)
 	if err != nil {
 		writeError(w, errorStatus(err), err)
 		return
@@ -70,7 +72,10 @@ func (s *Server) apiUpdateNodeConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiResetNodeConfig(w http.ResponseWriter, r *http.Request) {
-	if err := s.eng.ResetNodeConfig(r.PathValue("id"), r.PathValue("nodeID")); err != nil {
+	err := s.eng.ResetNodeConfig(r.PathValue("id"), r.PathValue("nodeID"))
+	s.auditAction(r, "config_reset", r.PathValue("id"), r.PathValue("nodeID"),
+		"reset configuration overrides", err == nil, err)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -89,6 +94,7 @@ func (s *Server) apiRunQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.eng.ExecuteQuery(r.PathValue("id"), in.NodeID, in.Statement)
+	s.auditAction(r, "query", r.PathValue("id"), in.NodeID, in.Statement, err == nil, err)
 	if err != nil {
 		// Batch yang gagal di tengah tetap mengembalikan hasil parsial agar
 		// pengguna melihat pernyataan mana yang sudah berhasil.
@@ -219,6 +225,8 @@ func (s *Server) apiRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = readJSON(r, &in)
 	job, err := s.eng.RestoreBackup(r.PathValue("id"), in.ClusterID)
+	s.auditAction(r, "restore", in.ClusterID, "",
+		"restore backup "+r.PathValue("id"), err == nil, err)
 	if err != nil {
 		writeError(w, errorStatus(err), err)
 		return

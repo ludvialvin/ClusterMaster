@@ -98,6 +98,29 @@
   }
 
   // ------------------------------------------------------------ promote buttons
+  // Tombol promosi pada panel failover: memakai endpoint switchover yang sama.
+  function bindFailoverPromote() {
+    $$("[data-failover-promote]").forEach((btn) => {
+      if (btn.dataset.bound) return;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", async () => {
+        const node = btn.dataset.failoverPromote;
+        const cluster = btn.dataset.cluster;
+        if (!confirm(tr("failover_confirm"))) return;
+        btn.disabled = true;
+        try {
+          const res = await api("POST", `/api/clusters/${cluster}/switchover`, { node_id: node });
+          if (res.job) sessionStorage.removeItem("notified-" + res.job.id);
+          toast(tr("failover_started"), "ok");
+          setTimeout(() => location.reload(), 1600);
+        } catch (e) {
+          toast(e.message, "error");
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
   function bindPromote() {
     $$("[data-promote]").forEach((btn) => {
       if (btn.dataset.bound) return;
@@ -568,6 +591,7 @@
     bindConfigEditor();
     bindSwitchover();
     bindPromote();
+    bindFailoverPromote();
     bindQueryConsole();
     bindBackup();
     bindBackupTargets();

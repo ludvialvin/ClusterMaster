@@ -9,6 +9,49 @@ dan proyek ini mengikuti [Semantic Versioning](https://semver.org/lang/id/).
 
 ### Added
 
+- **Autentikasi & otorisasi** — akun pengguna dengan password ter-hash bcrypt dan sesi
+  cookie (berlaku 24 jam, diperpanjang saat aktif). Peran `admin` dan `viewer`; viewer
+  hanya boleh membaca (mutasi ditolak 403). Halaman `/login` dan `/logout`, endpoint
+  `/api/auth/login|logout|me|config`, serta manajemen pengguna `/api/users` (khusus admin).
+  Akun admin awal dibuat dengan `-admin-user`/`-admin-password` atau env
+  `CM_ADMIN_USER`/`CM_ADMIN_PASSWORD`. Tanpa akun terdaftar, instalasi tetap terbuka agar
+  tidak terkunci. Login dan logout tercatat di audit log.
+- **Error provisioner lebih informatif** — batas waktu per langkah SSH (60 detik) dan retry
+  dengan backoff 1s/2s/4s untuk galat jaringan sementara (connection refused, i/o timeout,
+  broken pipe, EOF); galat perintah seperti sudo ditolak atau SQL salah tidak diulang.
+
+- **Monitoring SSH berkala** — `settings.monitor.enabled` + `interval_seconds` (min 10 detik)
+  menjalankan polling status node lewat SSH di latar belakang; node ditandai offline setelah
+  3 kegagalan berturut-turut agar tidak bereaksi pada gangguan sesaat.
+- **Failover primary** — panel Failover pada halaman cluster menampilkan status primary dan
+  daftar kandidat promosi berperingkat (skor dari lag, peran, kesegaran). Satu klik
+  mempromosikan kandidat; `settings.failover.auto` mengaktifkan promosi otomatis saat primary
+  hilang. Endpoint: `GET /api/failover`, `GET /api/clusters/{id}/failover`.
+- **Rolling upgrade MySQL** — aksi `upgrade` (dengan `version`) meng-upgrade node satu per satu:
+  replika lebih dulu lalu primary terakhir, dengan health check per node sebelum lanjut.
+- **Physical backup (xtrabackup)** — opsi `physical` pada permintaan backup memakai xtrabackup
+  (mode SSH) dan menghasilkan arsip `.tar.gz`.
+- **PITR** — posisi binlog (GTID dan file/posisi) direkam saat backup dibuat; panduan restore
+  tersedia di `GET /api/backups/{id}/pitr` dan posisi terkini di `GET /api/clusters/{id}/pitr`.
+
+- **Pembatasan query console** — `settings.query.read_only` menolak pernyataan yang mengubah
+  data/skema (INSERT/UPDATE/DELETE/DDL/SET) termasuk di dalam batch; pernyataan read-only
+  (SELECT/SHOW/DESCRIBE/EXPLAIN/WITH) tetap diizinkan. `settings.query.timeout_seconds`
+  membatasi waktu eksekusi tiap query. Keduanya diatur dari **Settings**.
+- **Audit log** — mencatat aksi berdampak (query, ubah/reset konfigurasi, restore, deploy,
+  pengaturan) ke `GET /api/audit` dengan filter `action`, `cluster`, `failed`, dan `limit`;
+  `DELETE /api/audit` mengosongkannya. Disimpan in-memory maks. 1000 entri; aktor memakai
+  alamat klien (X-Forwarded-For dihormati) karena autentikasi belum ada.
+
+- **Konfigurasi lanjutan per cluster** — deploy menerima `base_port` (port MySQL node pertama,
+  node berikutnya berurutan), `gr_port` (port group replication), dan `extra_params`
+  (variabel MySQL tambahan yang divalidasi terhadap katalog lalu diterapkan ke semua node
+  setelah cluster terbentuk).
+- **Enkripsi backup GPG** — bila `settings.backup.encrypt` aktif, backup dienkripsi dengan GPG
+  simetris AES256 memakai passphrase dari Settings (atau env
+  `CLUSTERMASTER_BACKUP_PASSPHRASE`), menghasilkan berkas `.gpg`. Restore mendekripsi otomatis.
+  Passphrase tidak pernah dikirim ke browser dan passphrase kosong mempertahankan nilai lama.
+
 - **Retensi backup berbasis umur** — field `retention_days` per jadwal backup menghapus
   catatan backup yang lebih tua dari N hari (0 = nonaktif). Aturan `keep_last` tetap berlaku;
   keduanya dievaluasi bersamaan.

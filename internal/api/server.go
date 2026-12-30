@@ -37,7 +37,7 @@ func New(eng *engine.Engine) (*Server, error) {
 }
 
 // Handler mengembalikan http.Handler utama.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler { return s.authMiddleware(s.mux) }
 
 func (s *Server) routes() {
 	s.mux.HandleFunc("GET /static/app.css", s.serveAsset("app.css", "text/css; charset=utf-8"))
@@ -57,6 +57,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /jobs", s.pageJobs)
 	s.mux.HandleFunc("GET /jobs/{id}", s.pageJobDetail)
 	s.mux.HandleFunc("GET /settings", s.pageSettings)
+	s.mux.HandleFunc("GET /login", s.pageLogin)
+	s.mux.HandleFunc("GET /logout", s.pageLogout)
+	s.mux.HandleFunc("GET /api/auth/me", s.apiWhoAmI)
+	s.mux.HandleFunc("POST /api/auth/login", s.apiLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.apiLogout)
+	s.mux.HandleFunc("GET /api/auth/config", s.apiAuthConfig)
+	s.mux.HandleFunc("GET /api/users", s.apiListUsers)
+	s.mux.HandleFunc("POST /api/users", s.apiCreateUser)
+	s.mux.HandleFunc("PUT /api/users/{username}", s.apiUpdateUser)
+	s.mux.HandleFunc("DELETE /api/users/{username}", s.apiDeleteUser)
 	s.mux.HandleFunc("GET /backups", s.pageBackups)
 
 	// api
@@ -75,6 +85,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("DELETE /api/clusters/{id}/nodes/{nodeID}/config", s.apiResetNodeConfig)
 	s.mux.HandleFunc("POST /api/clusters/{id}/query", s.apiRunQuery)
 	s.mux.HandleFunc("GET /api/query-history", s.apiQueryHistory)
+	s.mux.HandleFunc("GET /api/audit", s.apiAuditList)
+	s.mux.HandleFunc("GET /api/failover", s.apiFailoverStatus)
+	s.mux.HandleFunc("GET /api/clusters/{id}/failover", s.apiClusterFailoverStatus)
+	s.mux.HandleFunc("GET /api/clusters/{id}/pitr", s.apiPITRPosition)
+	s.mux.HandleFunc("GET /api/backups/{id}/pitr", s.apiPITRGuidance)
+	s.mux.HandleFunc("DELETE /api/audit", s.apiAuditClear)
 	s.mux.HandleFunc("DELETE /api/query-history", s.apiClearQueryHistory)
 	s.mux.HandleFunc("GET /api/templates", s.apiListTemplates)
 	s.mux.HandleFunc("POST /api/templates", s.apiCreateTemplate)
@@ -149,7 +165,8 @@ func readJSON(r *http.Request, dst any) error {
 	return json.Unmarshal(body, dst)
 }
 
-func (s *Server) render(w http.ResponseWriter, status int, page string, data map[string]any) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, page string, data map[string]any) {
+	data = withSession(r, data)
 	html, err := s.ui.Render(s.lang(), page, data)
 	if err != nil {
 		log.Printf("render %s: %v", page, err)
@@ -187,7 +204,7 @@ func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
 		"Stats":         stats,
 		"Events":        events,
 	}
-	s.render(w, http.StatusOK, "dashboard", ui.Layout(s.lang(), "dashboard", s.tr("page.dashboard.title"), s.tr("page.dashboard.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "dashboard", ui.Layout(s.lang(), "dashboard", s.tr("page.dashboard.title"), s.tr("page.dashboard.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageClusters(w http.ResponseWriter, r *http.Request) {
@@ -208,7 +225,7 @@ func (s *Server) pageClusters(w http.ResponseWriter, r *http.Request) {
 		"Total":    len(all),
 		"Shown":    len(clusters),
 	}
-	s.render(w, http.StatusOK, "clusters", ui.Layout(s.lang(), "clusters", s.tr("page.clusters.title"), s.tr("page.clusters.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "clusters", ui.Layout(s.lang(), "clusters", s.tr("page.clusters.title"), s.tr("page.clusters.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageClusterDetail(w http.ResponseWriter, r *http.Request) {
@@ -250,8 +267,9 @@ func (s *Server) pageClusterDetail(w http.ResponseWriter, r *http.Request) {
 		"Conn":         connInfo,
 		"ConnCommands": connCommands(connInfo),
 		"QueryHistory": s.queryHistoryForCluster(id),
+		"Failover":     s.eng.FailoverStatus(id),
 	}
-	s.render(w, http.StatusOK, "cluster", ui.Layout(s.lang(), "cluster", c.Name, "", s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "cluster", ui.Layout(s.lang(), "cluster", c.Name, "", s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageDeploy(w http.ResponseWriter, r *http.Request) {
@@ -278,6 +296,7 @@ func (s *Server) pageDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	data := map[string]any{
 		"Versions":         engine.SupportedVersions,
+		"PostgresVersions": engine.PostgresVersions,
 		"PresetType":       presetType,
 		"PresetMode":       st.Mode,
 		"PresetTopology":   presetTopology,
@@ -286,7 +305,7 @@ func (s *Server) pageDeploy(w http.ResponseWriter, r *http.Request) {
 		"Templates":        s.eng.ListTemplates(),
 		"SelectedTemplate": tpl,
 	}
-	s.render(w, http.StatusOK, "deploy", ui.Layout(s.lang(), "deploy", s.tr("page.deploy.title"), s.tr("page.deploy.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "deploy", ui.Layout(s.lang(), "deploy", s.tr("page.deploy.title"), s.tr("page.deploy.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageJobs(w http.ResponseWriter, r *http.Request) {
@@ -315,7 +334,7 @@ func (s *Server) pageJobs(w http.ResponseWriter, r *http.Request) {
 		"Jobs": pageJobs, "SelectedJob": selected, "SelectedJobID": selectedID,
 		"Page": jobsPage, "Query": q,
 	}
-	s.render(w, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", s.tr("page.jobs.title"), s.tr("page.jobs.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", s.tr("page.jobs.title"), s.tr("page.jobs.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +355,7 @@ func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
 		"Page":          page,
 		"Query":         "",
 	}
-	s.render(w, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", "Job "+job.Title, job.ClusterName, s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", "Job "+job.Title, job.ClusterName, s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +364,9 @@ func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
 	// apakah sudah tersimpan, lalu nilai baru dikirim bila pengguna mengubahnya.
 	hasSSHPassword := strings.TrimSpace(st.SSH.Password) != ""
 	st.SSH.Password = ""
+	// Passphrase backup juga rahasia: halaman hanya menampilkan status.
+	hasBackupPassphrase := strings.TrimSpace(st.Backup.Passphrase) != ""
+	st.Backup.Passphrase = ""
 	lang := s.lang()
 	themes := []struct{ Key, Label, Hint string }{
 		{model.ThemeSystem, model.ThemeLabel(lang, model.ThemeSystem), model.ThemeHint(lang, model.ThemeSystem)},
@@ -356,13 +378,14 @@ func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
 		langs = append(langs, struct{ Key, Label string }{code, i18n.Label(code)})
 	}
 	data := map[string]any{
-		"Settings":       st,
-		"Versions":       engine.SupportedVersions,
-		"Themes":         themes,
-		"Languages":      langs,
-		"HasSSHPassword": hasSSHPassword,
+		"Settings":            st,
+		"Versions":            engine.SupportedVersions,
+		"Themes":              themes,
+		"Languages":           langs,
+		"HasSSHPassword":      hasSSHPassword,
+		"HasBackupPassphrase": hasBackupPassphrase,
 	}
-	s.render(w, http.StatusOK, "settings", ui.Layout(s.lang(), "settings", s.tr("page.settings.title"), s.tr("page.settings.sub"), s.engineMode(), s.theme(), data))
+	s.render(w, r, http.StatusOK, "settings", ui.Layout(s.lang(), "settings", s.tr("page.settings.title"), s.tr("page.settings.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) notFoundPage(w http.ResponseWriter, message string) {
@@ -529,6 +552,7 @@ func (s *Server) apiCreateCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maskClusterSecrets(c)
+	s.auditAction(r, "deploy", c.ID, "", c.Name+" ("+c.Type+", "+c.Topology+")", true, nil)
 	writeJSON(w, http.StatusAccepted, map[string]any{"cluster": c, "job": job})
 }
 
@@ -573,12 +597,16 @@ func (s *Server) apiGetSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Mode           string          `json:"mode"`
-		DefaultVersion string          `json:"default_version"`
-		Theme          string          `json:"theme"`
-		Language       string          `json:"language"`
-		SSH            model.SSHConfig `json:"ssh"`
-		Webhook        *notify.Config  `json:"webhook"`
+		Mode           string                  `json:"mode"`
+		DefaultVersion string                  `json:"default_version"`
+		Theme          string                  `json:"theme"`
+		Language       string                  `json:"language"`
+		SSH            model.SSHConfig         `json:"ssh"`
+		Webhook        *notify.Config          `json:"webhook"`
+		Backup         *model.BackupSettings   `json:"backup"`
+		Query          *model.QuerySettings    `json:"query"`
+		Monitor        *model.MonitorSettings  `json:"monitor"`
+		Failover       *model.FailoverSettings `json:"failover"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -642,7 +670,34 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Webhook != nil {
 			st.Webhook = *in.Webhook
 		}
+		if in.Backup != nil {
+			// Passphrase kosong berarti "pertahankan yang tersimpan", agar form
+			// yang tidak menampilkan nilai rahasia tidak menghapusnya.
+			next := *in.Backup
+			if strings.TrimSpace(next.Passphrase) == "" {
+				next.Passphrase = st.Backup.Passphrase
+			}
+			st.Backup = next
+		}
+		if in.Query != nil {
+			next := *in.Query
+			if next.TimeoutSeconds < 0 {
+				next.TimeoutSeconds = 0
+			}
+			st.Query = next
+		}
+		if in.Monitor != nil {
+			next := *in.Monitor
+			if next.IntervalSeconds < 0 {
+				next.IntervalSeconds = 0
+			}
+			st.Monitor = next
+		}
+		if in.Failover != nil {
+			st.Failover = *in.Failover
+		}
 	})
+	s.auditSimple(r, "settings", "update application settings", true, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"settings": s.settingsView()})
 }
 
@@ -650,5 +705,7 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsView() model.Settings {
 	st := s.eng.Settings()
 	st.SSH.Password = model.Mask(st.SSH.Password)
+	// Passphrase backup juga rahasia: jangan pernah dikirim ke klien.
+	st.Backup.Passphrase = model.Mask(st.Backup.Passphrase)
 	return st
 }
