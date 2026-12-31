@@ -77,7 +77,7 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
       clipboard, dan unduh log (JSON) di halaman job.
 - [~] **Notifikasi eksternal** — webhook selesai (format generic/Slack/Discord, filter
       `only_error`, diisi lewat Settings); email/lainnya belum.
-- [ ] **Grafik metrik historis lebih panjang** — retensi lebih dari 90 titik, agregasi downsampling.
+- [~] **Grafik metrik historis lebih panjang** — retensi configurable, endpoint history, downsampling API, dan pemilih rentang waktu cluster sudah tersedia; dashboard chart lanjutan masih perlu disempurnakan.
 - [x] ~~Dark/light theme toggle~~ — selesai: tema system/dark/light dengan auto-save.
 - [ ] **Tema & bahasa per pengguna** — saat autentikasi tersedia, simpan preferensi tema dan
       bahasa per akun (saat ini keduanya tersimpan global di `settings.theme` dan
@@ -122,14 +122,56 @@ Legenda: `[x]` selesai · `[ ]` belum · `[~]` sebagian / perlu penyempurnaan.
       detail node (hover menyorot kartu, bisa diakses lewat keyboard).
 - [x] **Mode multi-cluster dashboard** — pencarian (`?q=`) dan filter status/tipe di halaman
       Cluster. Pengelompokan tag belum.
-- [ ] **Database proxy / read-write splitting** (mis. integrasi ProxySQL) sebagai komponen cluster.
 - [x] **Templates cluster** — CRUD template lewat `/api/templates`; halaman Deploy punya
       pemilih template yang mengisi preset formulir (`?template=<id>`).
-- [ ] **Kirim event ke SIEM/log eksternal**.
+- [~] **Kirim event ke SIEM/log eksternal** — webhook retry dan event stream internal tersedia;
+      syslog/OTel/log shipping serta delivery history masih perlu dibuat.
 
 ---
 
-## P6 — Dukungan clustering PostgreSQL
+## P6 — Feature parity control plane
+
+Fitur lanjutan untuk mendekati kelengkapan platform control plane produksi. Item yang sudah
+tersedia sebagian ditandai `[~]` dan akan diselesaikan bertahap.
+
+- [~] **Monitoring historis** — retensi configurable, endpoint query historis, downsampling API,
+      dan pemilih rentang waktu cluster sudah tersedia; history per node dan chart interaktif
+      lanjutan masih perlu dibuat.
+- [~] **Alerting rules** — threshold lag, koneksi, CPU, health, dan umur backup dengan cooldown,
+      persistence, acknowledgement, event timeline, webhook, dan halaman alerts sudah tersedia;
+      threshold disk dan deduplikasi stateful lanjutan masih perlu dibuat.
+- [~] **Notifikasi eksternal** — webhook generic/Slack/Discord dengan filter severity, retry
+      hingga tiga kali, dan delivery history sudah tersedia; email dan routing lanjutan masih perlu dibuat.
+- [~] **Manajemen konfigurasi database** — editor per node sudah ada; tambah profile/policy,
+      diff, rollout bertahap, rollback, dan validasi lintas node.
+- [~] **Upgrade management** — upgrade MySQL sudah ada; tambah preflight, maintenance window,
+      canary/rolling policy, rollback, dan upgrade PostgreSQL `pg_upgrade`.
+- [~] **Discovery dan inventaris server** — scan host via SSH dengan inventory CPU/RAM/disk/OS,
+      capability MySQL/PostgreSQL/Docker, dan halaman inventory sudah tersedia; grouping/tagging
+      serta import host ke deployment masih perlu dibuat.
+- [~] **Laporan dan export** — export JSON/CSV untuk cluster, backup, job, audit, event, dan
+      metrik serta laporan kesehatan print/PDF sudah tersedia; PDF file dan schedule report masih perlu dibuat.
+- [~] **Permission granular** — permission dan `cluster_ids` sudah disimpan pada user, endpoint
+      access tersedia, serta filter dashboard/API cluster diterapkan; role custom, operator
+      permissions, dan audit keputusan akses masih perlu dibuat.
+- [~] **Kontrol akses per cluster** — scope cluster per user dan filtering dashboard/API sudah
+      tersedia; team binding dan role per resource masih perlu dibuat.
+- [~] **Multi-tenant** — tenant/workspace model, quota dasar, tenant_id pada user/session/cluster,
+      endpoint tenant, dan filtering resource sudah tersedia; tenant admin, migrasi existing data,
+      serta quota enforcement penuh masih perlu dibuat.
+- [~] **Cloud provisioning** — CloudPlan model dan dry-run API sudah tersedia sebagai kontrak
+      provider; credential vault, discovery region, dan executor instance/network/storage masih perlu dibuat.
+- [~] **Integrasi Docker** — container plan persistence, discovery capability, dan lifecycle
+      start/stop/remove via Docker CLI sudah tersedia; metrics, backup, dan discovery container
+      aktif masih perlu dibuat.
+- [ ] **SIEM/log integration** — syslog, webhook event stream, OpenTelemetry/log shipping,
+      retry queue, dan status delivery.
+- [~] **Dashboard kustom** — model persistence, saved view, shared flag, API, halaman, dan
+      widget layout awal sudah tersedia; editor drag/drop dan filter scope masih perlu dibuat.
+- [ ] **Tes UI/e2e parity** — alur user, alert, monitoring historis, provisioning, backup,
+      restore, failover, dan permission diuji di CI.
+
+## P7 — Dukungan clustering PostgreSQL
 
 Rencana menambahkan PostgreSQL sebagai mesin database kedua di samping MySQL.
 ClusterMaster saat ini terikat ke MySQL di banyak tempat (tipe cluster, provisioner,

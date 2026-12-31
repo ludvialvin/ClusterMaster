@@ -102,6 +102,18 @@
           <h3 class="text-sm font-semibold tracking-tight text-slate-200">{{t "cluster.metrics"}}</h3>
           <span class="flex items-center gap-1.5 text-[11px] text-emerald-400"><span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>live</span>
         </div>
+        <div class="border-b border-white/5 px-5 py-3">
+          <div class="flex flex-wrap items-center gap-2" data-metrics-controls="{{.Cluster.ID}}">
+            <select class="input !w-auto !py-1.5 text-xs" data-metrics-range>
+              <option value="1">{{t "cluster.metrics_range.1h"}}</option>
+              <option value="6">{{t "cluster.metrics_range.6h"}}</option>
+              <option value="24" selected>{{t "cluster.metrics_range.24h"}}</option>
+              <option value="168">{{t "cluster.metrics_range.7d"}}</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-xs" data-metrics-refresh>{{t "cluster.metrics_refresh"}}</button>
+            <span class="text-[11px] text-slate-500" data-metrics-updated></span>
+          </div>
+        </div>
         <div class="space-y-4 p-5">
           <div>
             <div class="flex items-baseline justify-between"><span class="text-xs font-medium text-slate-400">{{t "dashboard.stat.qps"}}</span><span class="mono text-cyan-300" data-metric="qps">{{.Cluster.LastQPS}}</span></div>

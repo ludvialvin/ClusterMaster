@@ -36,9 +36,11 @@ func (s *Server) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		Role     string `json:"role"`
+		Username    string   `json:"username"`
+		Password    string   `json:"password"`
+		Role        string   `json:"role"`
+		Permissions []string `json:"permissions"`
+		ClusterIDs  []string `json:"cluster_ids"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -48,6 +50,12 @@ func (s *Server) apiCreateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, errorStatus(err), err)
 		return
+	}
+	if in.Permissions != nil || in.ClusterIDs != nil {
+		if u, err = s.eng.UpdateUserAccess(u.Username, in.Permissions, in.ClusterIDs); err != nil {
+			writeError(w, errorStatus(err), err)
+			return
+		}
 	}
 	s.eng.RecordAudit(auditEntryFor(r, "user_create", "", "", u.Username+" ("+u.Role+")", true, ""))
 	writeJSON(w, http.StatusCreated, map[string]any{"user": u})
@@ -60,8 +68,10 @@ func (s *Server) apiUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Password string `json:"password"`
-		Role     string `json:"role"`
+		Password    string   `json:"password"`
+		Role        string   `json:"role"`
+		Permissions []string `json:"permissions"`
+		ClusterIDs  []string `json:"cluster_ids"`
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -73,6 +83,27 @@ func (s *Server) apiUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.eng.RecordAudit(auditEntryFor(r, "user_update", "", "", u.Username+" ("+u.Role+")", true, ""))
+	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+}
+
+// apiUpdateUserAccess mengubah permission dan scope cluster pengguna.
+func (s *Server) apiUpdateUserAccess(w http.ResponseWriter, r *http.Request) {
+	if !s.requireAdmin(w, r) {
+		return
+	}
+	var in struct {
+		Permissions []string `json:"permissions"`
+		ClusterIDs  []string `json:"cluster_ids"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	u, err := s.eng.UpdateUserAccess(r.PathValue("username"), in.Permissions, in.ClusterIDs)
+	if err != nil {
+		writeError(w, errorStatus(err), err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": u})
 }
 

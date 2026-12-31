@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -52,7 +53,15 @@ func sessionToken(r *http.Request) string {
 func (s *Server) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.eng.AuthRequired() {
-			next.ServeHTTP(w, r)
+			if r.URL.Path == "/setup" || r.URL.Path == "/api/auth/setup" || isAuthExempt(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeError(w, http.StatusPreconditionRequired, errors.New("admin pertama wajib dibuat di /setup"))
+				return
+			}
+			http.Redirect(w, r, "/setup", http.StatusFound)
 			return
 		}
 		// Pengecualian: aset statis, login/logout, health, metrics.
@@ -91,10 +100,10 @@ func isAuthExempt(path string) bool {
 		return true
 	}
 	switch path {
-	case "/login", "/logout", "/healthz", "/readyz", "/metrics":
+	case "/login", "/setup", "/logout", "/healthz", "/readyz", "/metrics":
 		return true
 	// Endpoint autentikasi harus dapat diakses sebelum sesi ada.
-	case "/api/auth/login", "/api/auth/logout", "/api/auth/me", "/api/auth/config":
+	case "/api/auth/login", "/api/auth/setup", "/api/auth/logout", "/api/auth/me", "/api/auth/config":
 		return true
 	}
 	return false
@@ -125,6 +134,31 @@ func (s *Server) apiWhoAmI(w http.ResponseWriter, r *http.Request) {
 
 // apiLogin memproses login dan memasang cookie sesi.
 // POST /api/auth/login  {"username":"...","password":"..."}
+func (s *Server) apiSetup(w http.ResponseWriter, r *http.Request) {
+	if s.eng.AuthRequired() {
+		writeError(w, http.StatusConflict, errors.New("admin sudah dibuat"))
+		return
+	}
+	var in struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Confirm  string `json:"confirm_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeError(w, http.StatusBadRequest, errInvalidBody())
+		return
+	}
+	if in.Password != in.Confirm {
+		writeError(w, http.StatusBadRequest, errors.New("konfirmasi password tidak cocok"))
+		return
+	}
+	if _, err := s.eng.CreateUser(in.Username, in.Password, auth.RoleAdmin); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"created": true, "redirect": "/login"})
+}
+
 func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`

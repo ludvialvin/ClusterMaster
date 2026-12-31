@@ -555,9 +555,14 @@ func (e *Engine) pushMetricLocked(c *model.Cluster) {
 	}
 	pt := model.MetricPoint{T: time.Now().Unix(), QPS: qps, Conn: conn, CPU: cpu, Lag: maxLag}
 	c.History = append(c.History, pt)
-	if len(c.History) > maxHistory {
-		c.History = c.History[len(c.History)-maxHistory:]
+	retention := e.st.Settings.Metrics.RetentionPoints
+	if retention <= 0 || retention > maxHistoryLimit {
+		retention = maxHistory
 	}
+	if len(c.History) > retention {
+		c.History = c.History[len(c.History)-retention:]
+	}
+	e.checkMetricAlertsLocked(c, pt)
 }
 
 // monitorLoop menjalankan tick metrik tiap 5 detik untuk semua cluster.

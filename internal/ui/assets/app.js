@@ -554,6 +554,166 @@
     syncMode();
   }
 
+  // ------------------------------------------------------------ user management
+  function bindUserManagement() {
+    const list = $("#users-list");
+    const add = $("[data-user-add]");
+    if (!list || !add) return;
+
+    const roleLabel = (role) => role === "admin" ? tr("users.role_admin") : tr("users.role_viewer");
+    const render = (users) => {
+      list.innerHTML = "";
+      if (!users.length) {
+        list.innerHTML = `<tr><td colspan="4" class="px-5 py-8 text-center text-slate-500">${tr("users.empty")}</td></tr>`;
+        return;
+      }
+      users.forEach((user) => {
+        const row = document.createElement("tr");
+        row.className = "text-slate-300";
+        const created = user.created_at ? new Date(user.created_at).toLocaleDateString() : "—";
+        row.innerHTML = `<td class="px-5 py-3 font-medium text-slate-200"></td><td class="px-5 py-3"><span class="badge"></span></td><td class="px-5 py-3 text-slate-500"></td><td class="px-5 py-3"><div class="flex justify-end gap-2"><button class="btn btn-ghost btn-xs" data-user-edit></button><button class="btn btn-danger btn-xs" data-user-delete></button></div></td>`;
+        row.children[0].textContent = user.username;
+        row.children[1].firstElementChild.textContent = roleLabel(user.role);
+        row.children[1].firstElementChild.className = "badge " + (user.role === "admin" ? "border-violet-400/30 bg-violet-400/10 text-violet-300" : "border-sky-400/30 bg-sky-400/10 text-sky-300");
+        row.children[2].textContent = created;
+        row.querySelector("[data-user-edit]").textContent = tr("users.edit");
+        row.querySelector("[data-user-delete]").textContent = tr("users.delete");
+        row.querySelector("[data-user-edit]").addEventListener("click", () => openUserModal(user));
+        row.querySelector("[data-user-delete]").addEventListener("click", () => deleteUser(user));
+        list.appendChild(row);
+      });
+    };
+
+    async function load() {
+      try {
+        const data = await api("GET", "/api/users");
+        render(data.users || []);
+      } catch (e) {
+        list.innerHTML = `<tr><td colspan="4" class="px-5 py-8 text-center text-rose-400"></td></tr>`;
+        list.querySelector("td").textContent = e.message;
+      }
+    }
+
+    function openUserModal(user) {
+      const root = $("#modal-root");
+      const editing = Boolean(user);
+      root.innerHTML = `<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4 backdrop-blur-sm" data-backdrop>
+        <div class="card w-full max-w-md p-5">
+          <h3 class="text-sm font-semibold text-white">${tr(editing ? "users.edit_title" : "users.add_title")}</h3>
+          <p class="mt-1 text-xs text-slate-500">${tr(editing ? "users.edit_hint" : "users.add_hint")}</p>
+          <div class="mt-4 space-y-3">
+            <div><label class="label" for="user-name">${tr("users.username")}</label><input class="input" id="user-name" value="${editing ? user.username : ""}" ${editing ? "disabled" : ""} autocomplete="username"></div>
+            <div><label class="label" for="user-role">${tr("users.role")}</label><select class="input" id="user-role"><option value="viewer" ${editing && user.role === "viewer" ? "selected" : ""}>${tr("users.role_viewer")}</option><option value="admin" ${editing && user.role === "admin" ? "selected" : ""}>${tr("users.role_admin")}</option></select></div>
+            <div><label class="label" for="user-password">${tr(editing ? "users.password_optional" : "users.password")}</label><input class="input" id="user-password" type="password" autocomplete="new-password"></div>
+          </div>
+          <p class="mt-3 hidden text-xs text-rose-400" data-error></p>
+          <div class="mt-5 flex justify-end gap-2"><button class="btn btn-ghost btn-xs" data-cancel>${tr("cancel")}</button><button class="btn btn-primary btn-xs" data-save>${tr("users.save")}</button></div>
+        </div></div>`;
+      const close = () => (root.innerHTML = "");
+      $("[data-cancel]", root).addEventListener("click", close);
+      $("[data-backdrop]", root).addEventListener("click", (e) => { if (e.target === e.currentTarget) close(); });
+      $("[data-save]", root).addEventListener("click", async () => {
+        const username = $("#user-name", root).value.trim();
+        const password = $("#user-password", root).value;
+        const payload = { role: $("#user-role", root).value };
+        if (password) payload.password = password;
+        try {
+          await api(editing ? "PUT" : "POST", editing ? `/api/users/${encodeURIComponent(username)}` : "/api/users", editing ? payload : { ...payload, username, password });
+          close();
+          toast(tr(editing ? "users.updated" : "users.created_notice"), "ok");
+          load();
+        } catch (e) {
+          const err = $("[data-error]", root);
+          err.textContent = e.message;
+          err.classList.remove("hidden");
+        }
+      });
+    }
+
+    async function deleteUser(user) {
+      if (!(await confirmModal(tr("users.delete_title", user.username), tr("users.delete_hint")))) return;
+      try {
+        await api("DELETE", `/api/users/${encodeURIComponent(user.username)}`);
+        toast(tr("users.deleted"), "ok");
+        load();
+      } catch (e) { toast(e.message, "error"); }
+    }
+
+    add.addEventListener("click", () => openUserModal(null));
+    load();
+  }
+
+  // ------------------------------------------------------------ custom dashboards
+  function bindDashboards() {
+    const btn = $("[data-dashboard-add]");
+    if (!btn) return;
+    btn.addEventListener("click", async () => {
+      const name = prompt(tr("dashboards.name_prompt"));
+      if (!name) return;
+      try { await api("POST", "/api/dashboards", {name, shared: false, layout: {widgets: ["health", "metrics", "activity"]}}); location.reload(); }
+      catch (e) { toast(e.message, "error"); }
+    });
+  }
+
+  // ------------------------------------------------------------ inventory
+  function bindInventory() {
+    const btn = $("[data-inventory-add]");
+    if (!btn) return;
+    btn.addEventListener("click", () => {
+      const root = $("#modal-root");
+      root.innerHTML = `<div class="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" data-backdrop><div class="card w-full max-w-md p-5"><h3 class="text-sm font-semibold text-white">${tr("inventory.discover_title")}</h3><div class="mt-4 space-y-3"><input class="input" name="inventory_host" placeholder="192.168.1.10"><input class="input" name="inventory_user" placeholder="ssh user"><input class="input" name="inventory_password" type="password" placeholder="password"></div><p class="mt-3 hidden text-xs text-rose-400" data-error></p><div class="mt-5 flex justify-end gap-2"><button class="btn btn-ghost btn-xs" data-cancel>${tr("cancel")}</button><button class="btn btn-primary btn-xs" data-save>${tr("inventory.scan")}</button></div></div></div>`;
+      const close = () => (root.innerHTML = "");
+      $("[data-cancel]", root).addEventListener("click", close);
+      $("[data-save]", root).addEventListener("click", async () => { try { await api("POST", "/api/inventory/discover", {host: $('[name="inventory_host"]', root).value.trim(), ssh: {user: $('[name="inventory_user"]', root).value.trim(), password: $('[name="inventory_password"]', root).value, port: 22}}); close(); location.reload(); } catch (e) { const err = $("[data-error]", root); err.textContent = e.message; err.classList.remove("hidden"); } });
+    });
+  }
+
+  // ------------------------------------------------------------ alerts
+  function bindAlerts() {
+    document.addEventListener("click", async (event) => {
+      const btn = event.target.closest("[data-alert-ack]");
+      if (!btn) return;
+      btn.disabled = true;
+      try { await api("POST", `/api/alerts/${encodeURIComponent(btn.dataset.alertAck)}/ack`); toast(tr("alerts.acknowledged"), "ok"); location.reload(); }
+      catch (e) { toast(e.message, "error"); btn.disabled = false; }
+    });
+  }
+
+  // ------------------------------------------------------------ historical metrics
+  function bindHistoricalMetrics() {
+    const controls = $("[data-metrics-controls]");
+    if (!controls) return;
+    const clusterID = controls.dataset.metricsControls;
+    const range = $("[data-metrics-range]", controls);
+    const updated = $("[data-metrics-updated]", controls);
+    const refresh = async () => {
+      const hours = parseInt(range.value, 10) || 24;
+      const from = Math.floor(Date.now() / 1000) - hours * 3600;
+      try {
+        const data = await api("GET", `/api/clusters/${encodeURIComponent(clusterID)}/metrics?from=${from}&bucket=48`);
+        const points = data.points || [];
+        const values = {
+          qps: points.map((p) => p.qps),
+          conn: points.map((p) => p.conn),
+          lag: points.map((p) => p.lag),
+          cpu: points.map((p) => p.cpu),
+        };
+        Object.entries(values).forEach(([name, series]) => {
+          $$(`[data-metric-series="${name}"]`).forEach((el) => {
+            const min = Math.min(...series, 0), max = Math.max(...series, 1);
+            const w = 100, h = 28;
+            const path = series.map((v, i) => `${i ? "L" : "M"}${series.length > 1 ? (i / (series.length - 1)) * w : 0} ${h - ((v - min) / (max - min || 1)) * (h - 4) - 2}`).join(" ");
+            el.setAttribute("d", path || "M0 26 L100 26");
+          });
+        });
+        if (updated) updated.textContent = new Date().toLocaleTimeString();
+      } catch (e) { toast(e.message, "error"); }
+    };
+    range.addEventListener("change", refresh);
+    $("[data-metrics-refresh]", controls).addEventListener("click", refresh);
+    refresh();
+  }
+
   // ------------------------------------------------------------ settings
   function bindSettings() {
     const form = $("#settings-form");
@@ -595,6 +755,16 @@
             interval_seconds: $("#set-monitor-interval")
               ? parseInt($("#set-monitor-interval").value, 10) || 0
               : 0,
+          },
+          metrics: {
+            retention_points: $("#set-metrics-retention") ? parseInt($("#set-metrics-retention").value, 10) || 90 : 90,
+          },
+          alerts: {
+            enabled: $("#set-alerts-enabled") ? $("#set-alerts-enabled").checked : false,
+            lag_seconds: $("#set-alert-lag") ? parseFloat($("#set-alert-lag").value) || 0 : 0,
+            connections: $("#set-alert-connections") ? parseInt($("#set-alert-connections").value, 10) || 0 : 0,
+            cpu_percent: $("#set-alert-cpu") ? parseFloat($("#set-alert-cpu").value) || 0 : 0,
+            cooldown_minutes: $("#set-alert-cooldown") ? parseInt($("#set-alert-cooldown").value, 10) || 15 : 15,
           },
           failover: {
             auto: $("#set-failover-auto") ? $("#set-failover-auto").checked : false,
@@ -734,6 +904,11 @@
     bindDeploy();
     bindTemplatePicker();
     bindSettings();
+    bindUserManagement();
+    bindHistoricalMetrics();
+    bindAlerts();
+    bindInventory();
+    bindDashboards();
     bindJobs();
     bindLogViewer();
     bindCopyButtons();

@@ -140,6 +140,25 @@
       </div>
     </div>
     <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.metrics.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.metrics.hint"}}</p>
+      <div class="mt-3 max-w-xs">
+        <label class="label" for="set-metrics-retention">{{t "settings.metrics.retention"}}</label>
+        <input class="input" id="set-metrics-retention" type="number" min="10" max="10000" value="{{.Settings.Metrics.RetentionPoints}}">
+      </div>
+    </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <p class="text-xs font-semibold text-slate-300">{{t "settings.alerts.title"}}</p>
+      <p class="mt-1 text-[11px] text-slate-500">{{t "settings.alerts.hint"}}</p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-slate-300 sm:col-span-2"><input type="checkbox" id="set-alerts-enabled" class="h-4 w-4 rounded border-white/20 bg-ink-950" {{if .Settings.Alerts.Enabled}}checked{{end}}>{{t "settings.alerts.enable"}}</label>
+        <div><label class="label" for="set-alert-lag">{{t "settings.alerts.lag"}}</label><input class="input" id="set-alert-lag" type="number" min="0" step="0.1" value="{{.Settings.Alerts.LagSeconds}}"></div>
+        <div><label class="label" for="set-alert-connections">{{t "settings.alerts.connections"}}</label><input class="input" id="set-alert-connections" type="number" min="0" value="{{.Settings.Alerts.Connections}}"></div>
+        <div><label class="label" for="set-alert-cpu">{{t "settings.alerts.cpu"}}</label><input class="input" id="set-alert-cpu" type="number" min="0" step="0.1" value="{{.Settings.Alerts.CPUPercent}}"></div>
+        <div><label class="label" for="set-alert-cooldown">{{t "settings.alerts.cooldown"}}</label><input class="input" id="set-alert-cooldown" type="number" min="1" value="{{.Settings.Alerts.CooldownMinutes}}"></div>
+      </div>
+    </div>
+    <div class="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
       <p class="text-xs font-semibold text-slate-300">{{t "settings.monitor.title"}}</p>
       <p class="mt-1 text-[11px] text-slate-500">{{t "settings.monitor.hint"}}</p>
       <div class="mt-3 grid gap-3 sm:grid-cols-2">

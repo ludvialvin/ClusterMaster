@@ -26,7 +26,7 @@ func (e *Engine) ListUsers() []auth.User {
 		if u == nil {
 			continue
 		}
-		out = append(out, auth.User{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt})
+		out = append(out, auth.User{Username: u.Username, Role: u.Role, Permissions: append([]string(nil), u.Permissions...), ClusterIDs: append([]string(nil), u.ClusterIDs...), TenantID: u.TenantID, CreatedAt: u.CreatedAt})
 	}
 	return out
 }
@@ -55,10 +55,23 @@ func (e *Engine) CreateUser(username, password, role string) (*auth.User, error)
 	u := &auth.User{Username: username, PasswordHash: hash, Role: role, CreatedAt: time.Now()}
 	e.st.Users = append(e.st.Users, u)
 	e.saveLocked()
-	return &auth.User{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt}, nil
+	return &auth.User{Username: u.Username, Role: u.Role, Permissions: append([]string(nil), u.Permissions...), ClusterIDs: append([]string(nil), u.ClusterIDs...), TenantID: u.TenantID, CreatedAt: u.CreatedAt}, nil
 }
 
 // UpdateUser mengubah peran dan/atau password pengguna.
+func (e *Engine) UpdateUserAccess(username string, permissions, clusterIDs []string) (*auth.User, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	u := e.findUserLocked(username)
+	if u == nil {
+		return nil, e.errfT("err.user_not_found", username)
+	}
+	u.Permissions = append([]string(nil), permissions...)
+	u.ClusterIDs = append([]string(nil), clusterIDs...)
+	e.saveLocked()
+	return &auth.User{Username: u.Username, Role: u.Role, Permissions: append([]string(nil), u.Permissions...), ClusterIDs: append([]string(nil), u.ClusterIDs...), TenantID: u.TenantID, CreatedAt: u.CreatedAt}, nil
+}
+
 func (e *Engine) UpdateUser(username, password, role string) (*auth.User, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -82,7 +95,7 @@ func (e *Engine) UpdateUser(username, password, role string) (*auth.User, error)
 		u.Role = role
 	}
 	e.saveLocked()
-	return &auth.User{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt}, nil
+	return &auth.User{Username: u.Username, Role: u.Role, Permissions: append([]string(nil), u.Permissions...), ClusterIDs: append([]string(nil), u.ClusterIDs...), TenantID: u.TenantID, CreatedAt: u.CreatedAt}, nil
 }
 
 // DeleteUser menghapus pengguna beserta sesinya.
@@ -145,7 +158,8 @@ func (e *Engine) Login(username, password string) (*auth.Session, error) {
 		return nil, err
 	}
 	s := &auth.Session{
-		Token: token, Username: u.Username, Role: u.Role,
+		Token: token, Username: u.Username, Role: u.Role, TenantID: u.TenantID,
+		Permissions: append([]string(nil), u.Permissions...), ClusterIDs: append([]string(nil), u.ClusterIDs...),
 		ExpiresAt: time.Now().Add(auth.SessionTTL),
 	}
 	e.st.Sessions = append(e.st.Sessions, s)
@@ -174,7 +188,12 @@ func (e *Engine) SessionUser(token string) (*auth.Session, bool) {
 			s.Role = u.Role
 		}
 		s.ExpiresAt = now.Add(auth.SessionTTL)
-		return &auth.Session{Token: s.Token, Username: s.Username, Role: s.Role, ExpiresAt: s.ExpiresAt}, true
+		var permissions, clusterIDs []string
+		tenantID := ""
+		if u := e.findUserLocked(s.Username); u != nil {
+			permissions, clusterIDs, tenantID = u.Permissions, u.ClusterIDs, u.TenantID
+		}
+		return &auth.Session{Token: s.Token, Username: s.Username, Role: s.Role, Permissions: append([]string(nil), permissions...), ClusterIDs: append([]string(nil), clusterIDs...), TenantID: tenantID, ExpiresAt: s.ExpiresAt}, true
 	}
 	return nil, false
 }

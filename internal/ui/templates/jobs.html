@@ -1,4 +1,8 @@
 {{define "jobs"}}
+<div class="mb-4 flex justify-end gap-2">
+  <a href="/api/export?type=jobs&format=json" class="btn btn-ghost btn-xs">JSON</a>
+  <a href="/api/export?type=jobs&format=csv" class="btn btn-ghost btn-xs">CSV</a>
+</div>
 <div class="grid gap-5 lg:grid-cols-[22rem_1fr]">
   <section class="card h-fit">
     <div class="border-b border-white/5 px-4 py-3">

@@ -1,0 +1,15 @@
+.git
+.github
+.devwatch
+web/node_modules
+cluster-master
+coverage.out
+coverage.html
+*.test
+*.out
+data/state.json
+.env
+.env.*
+.DS_Store
+.idea
+.vscode

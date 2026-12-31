@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -26,6 +27,50 @@ type SSHProvisioner struct{}
 func NewSSHProvisioner() *SSHProvisioner { return &SSHProvisioner{} }
 
 func (p *SSHProvisioner) Mode() string { return model.ModeSSH }
+
+// DiscoverHost mengumpulkan inventaris OS, resource, database, dan Docker.
+func (p *SSHProvisioner) DiscoverHost(ctx context.Context, host string, cfg model.SSHConfig) (*model.InventoryHost, error) {
+	info := &model.InventoryHost{ID: fmt.Sprintf("host-%x", sha256.Sum256([]byte(fmt.Sprintf("%s:%d", host, cfg.Port)))), Host: host, Port: cfg.Port, Username: cfg.User, Status: "scanning", DiscoveredAt: time.Now()}
+	if info.Port == 0 {
+		info.Port = 22
+	}
+	err := p.withClient(ctx, NodeSpec{Host: host, SSH: cfg}, func(client *ssh.Client) error {
+		out, err := p.exec(client, "printf 'os=%s\\n' \"$(. /etc/os-release 2>/dev/null && printf '%s' \"$PRETTY_NAME\")\"; uname -r; nproc; awk '/MemTotal/ {print $2}' /proc/meminfo; df -Pk / | tail -1 | awk '{print $4}'; command -v mysql >/dev/null && echo mysql=1 || echo mysql=0; command -v psql >/dev/null && echo postgres=1 || echo postgres=0; command -v docker >/dev/null && echo docker=1 || echo docker=0")
+		if err != nil {
+			return err
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\\n")
+		for i, line := range lines {
+			line = strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(line, "os="):
+				info.OS = strings.TrimPrefix(line, "os=")
+			case i == 1:
+				info.Kernel = line
+			case i == 2:
+				info.CPUCores = int(parseI64(line))
+			case i == 3:
+				info.MemoryMB = parseI64(line) / 1024
+			case i == 4:
+				info.DiskFreeMB = parseI64(line) / 1024
+			case line == "mysql=1":
+				info.MySQL = true
+			case line == "postgres=1":
+				info.PostgreSQL = true
+			case line == "docker=1":
+				info.Docker = true
+			}
+		}
+		info.Status = "ready"
+		return nil
+	})
+	if err != nil {
+		info.Status = "failed"
+		info.Error = err.Error()
+		return info, err
+	}
+	return info, nil
+}
 
 // dial membuka koneksi SSH ke host target.
 func (p *SSHProvisioner) dial(ctx context.Context, host string, sshCfg model.SSHConfig) (*ssh.Client, error) {

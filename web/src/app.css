@@ -157,6 +157,18 @@
   .mono {
     @apply font-mono text-xs;
   }
+  .dashboard-label {
+    @apply text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500;
+  }
+  .dashboard-action {
+    @apply flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2.5 text-xs text-slate-300 transition hover:border-cyan-400/30 hover:bg-cyan-400/[0.05] hover:text-white;
+  }
+  .dashboard-action span {
+    @apply grid h-7 w-7 shrink-0 place-items-center rounded-lg text-sm font-semibold;
+  }
+  .dashboard-action b {
+    @apply ml-auto font-normal text-slate-600;
+  }
   .nav-link {
     @apply flex items-center gap-3 rounded-xl px-3 py-2 text-sm text-slate-400 transition hover:bg-white/5 hover:text-slate-100;
   }

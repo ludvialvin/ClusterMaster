@@ -36,7 +36,8 @@ type NodeInput struct {
 
 // DeployRequest adalah permintaan pembuatan cluster baru.
 type DeployRequest struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	TenantID string `json:"tenant_id,omitempty"`
 	// Engine: "mysql" (default) atau "postgres".
 	Engine       string          `json:"engine,omitempty"`
 	Type         string          `json:"type"`
@@ -233,6 +234,7 @@ func (e *Engine) Deploy(req DeployRequest) (*model.Cluster, *model.Job, error) {
 	c := &model.Cluster{
 		ID:           newID("cl"),
 		Name:         req.Name,
+		TenantID:     req.TenantID,
 		Type:         req.Type,
 		Topology:     req.Topology,
 		Version:      req.Version,

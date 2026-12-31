@@ -37,6 +37,23 @@ func (s *Server) pageLogin(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
+// pageSetup menampilkan wizard pembuatan admin pertama.
+func (s *Server) pageSetup(w http.ResponseWriter, r *http.Request) {
+	if s.eng.AuthRequired() {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	lang := s.lang()
+	data := map[string]any{"Title": i18n.T(lang, "auth.setup_title"), "Sub": i18n.T(lang, "auth.setup_sub"), "Username": i18n.T(lang, "auth.username"), "Password": i18n.T(lang, "auth.password"), "Confirm": i18n.T(lang, "auth.confirm_password"), "Create": i18n.T(lang, "auth.create_admin"), "Theme": s.theme(), "Lang": lang}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	out, err := s.ui.RenderStandalone(lang, "setup-shell", data)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write(out)
+}
+
 // pageLogout menghapus sesi lalu mengarahkan ke halaman login.
 func (s *Server) pageLogout(w http.ResponseWriter, r *http.Request) {
 	s.eng.Logout(sessionToken(r))

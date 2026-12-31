@@ -115,9 +115,28 @@ func (cl *Client) Send(cfg Config, ev Event) error {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		return err
+	var resp *http.Response
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		resp, lastErr = httpClient.Do(req)
+		if lastErr == nil && resp.StatusCode < 300 {
+			break
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+		if lastErr == nil {
+			lastErr = fmt.Errorf("webhook status %d", resp.StatusCode)
+		}
+		if attempt < 2 {
+			time.Sleep(time.Duration(1<<attempt) * 250 * time.Millisecond)
+		}
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+	if resp == nil {
+		return fmt.Errorf("webhook tidak merespons")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {

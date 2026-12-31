@@ -6,6 +6,73 @@ import (
 	"github.com/clustermaster/clustermaster/internal/i18n"
 )
 
+// Delivery menyimpan status pengiriman notifikasi eksternal.
+type Delivery struct {
+	ID        string    `json:"id"`
+	Channel   string    `json:"channel"`
+	Severity  string    `json:"severity"`
+	Message   string    `json:"message"`
+	Status    string    `json:"status"`
+	Attempts  int       `json:"attempts"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// DashboardView menyimpan widget dan layout dashboard custom.
+type DashboardView struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Owner     string    `json:"owner"`
+	Shared    bool      `json:"shared"`
+	Layout    any       `json:"layout,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Container adalah instance database yang dikelola melalui Docker.
+type Container struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Host      string    `json:"host"`
+	Image     string    `json:"image"`
+	Port      int       `json:"port"`
+	Status    string    `json:"status"`
+	Engine    string    `json:"engine"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// CloudPlan adalah rencana provisioning cloud yang dapat di-review sebelum eksekusi.
+type CloudPlan struct {
+	ID           string    `json:"id"`
+	Provider     string    `json:"provider"`
+	Region       string    `json:"region"`
+	InstanceType string    `json:"instance_type"`
+	Count        int       `json:"count"`
+	DryRun       bool      `json:"dry_run"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+// InventoryHost adalah hasil discovery host via SSH.
+type InventoryHost struct {
+	ID           string    `json:"id"`
+	Host         string    `json:"host"`
+	Port         int       `json:"port"`
+	Username     string    `json:"username"`
+	OS           string    `json:"os,omitempty"`
+	Kernel       string    `json:"kernel,omitempty"`
+	CPUCores     int       `json:"cpu_cores,omitempty"`
+	MemoryMB     int64     `json:"memory_mb,omitempty"`
+	DiskFreeMB   int64     `json:"disk_free_mb,omitempty"`
+	MySQL        bool      `json:"mysql"`
+	PostgreSQL   bool      `json:"postgresql"`
+	Docker       bool      `json:"docker"`
+	Status       string    `json:"status"`
+	Error        string    `json:"error,omitempty"`
+	Tags         []string  `json:"tags,omitempty"`
+	DiscoveredAt time.Time `json:"discovered_at"`
+}
+
 // ServerInfo adalah hasil inspeksi runtime sebuah node MySQL.
 type ServerInfo struct {
 	NodeID           string    `json:"node_id"`
@@ -23,6 +90,7 @@ type ServerInfo struct {
 	Databases        int       `json:"databases"`
 	Tables           int       `json:"tables"`
 	DataSizeMB       float64   `json:"data_size_mb"`
+	DiskFreeMB       int64     `json:"disk_free_mb,omitempty"`
 	Role             string    `json:"role"`
 	ReplicationFrom  string    `json:"replication_from,omitempty"`
 	ReplIO           string    `json:"repl_io,omitempty"`

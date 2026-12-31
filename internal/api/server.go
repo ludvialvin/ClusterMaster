@@ -2,12 +2,16 @@
 package api
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"os/exec"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,16 +60,26 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /deploy", s.pageDeploy)
 	s.mux.HandleFunc("GET /jobs", s.pageJobs)
 	s.mux.HandleFunc("GET /jobs/{id}", s.pageJobDetail)
+	s.mux.HandleFunc("GET /alerts", s.pageAlerts)
+	s.mux.HandleFunc("GET /report/health", s.pageHealthReport)
+	s.mux.HandleFunc("GET /inventory", s.pageInventory)
+	s.mux.HandleFunc("GET /dashboards", s.pageDashboards)
 	s.mux.HandleFunc("GET /settings", s.pageSettings)
+	s.mux.HandleFunc("GET /users", s.pageUsers)
 	s.mux.HandleFunc("GET /login", s.pageLogin)
+	s.mux.HandleFunc("GET /setup", s.pageSetup)
 	s.mux.HandleFunc("GET /logout", s.pageLogout)
 	s.mux.HandleFunc("GET /api/auth/me", s.apiWhoAmI)
 	s.mux.HandleFunc("POST /api/auth/login", s.apiLogin)
+	s.mux.HandleFunc("POST /api/auth/setup", s.apiSetup)
 	s.mux.HandleFunc("POST /api/auth/logout", s.apiLogout)
 	s.mux.HandleFunc("GET /api/auth/config", s.apiAuthConfig)
+	s.mux.HandleFunc("GET /api/tenants", s.apiListTenants)
+	s.mux.HandleFunc("POST /api/tenants", s.apiCreateTenant)
 	s.mux.HandleFunc("GET /api/users", s.apiListUsers)
 	s.mux.HandleFunc("POST /api/users", s.apiCreateUser)
 	s.mux.HandleFunc("PUT /api/users/{username}", s.apiUpdateUser)
+	s.mux.HandleFunc("PUT /api/users/{username}/access", s.apiUpdateUserAccess)
 	s.mux.HandleFunc("DELETE /api/users/{username}", s.apiDeleteUser)
 	s.mux.HandleFunc("GET /backups", s.pageBackups)
 
@@ -73,10 +87,24 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", s.apiHealthz)
 	s.mux.HandleFunc("GET /readyz", s.apiReadyz)
 	s.mux.HandleFunc("GET /metrics", s.apiMetrics)
+	s.mux.HandleFunc("GET /api/export", s.apiExport)
 	s.mux.HandleFunc("GET /api/events", s.apiEvents)
+	s.mux.HandleFunc("GET /api/alerts", s.apiAlerts)
+	s.mux.HandleFunc("GET /api/deliveries", s.apiDeliveries)
+	s.mux.HandleFunc("POST /api/alerts/{id}/ack", s.apiAcknowledgeAlert)
+	s.mux.HandleFunc("GET /api/inventory", s.apiInventory)
+	s.mux.HandleFunc("POST /api/inventory/discover", s.apiDiscoverInventory)
+	s.mux.HandleFunc("GET /api/containers", s.apiContainers)
+	s.mux.HandleFunc("POST /api/containers", s.apiCreateContainerPlan)
+	s.mux.HandleFunc("POST /api/containers/{id}/{action}", s.apiContainerAction)
+	s.mux.HandleFunc("GET /api/cloud/plans", s.apiCloudPlans)
+	s.mux.HandleFunc("POST /api/cloud/plans", s.apiCreateCloudPlan)
+	s.mux.HandleFunc("GET /api/dashboards", s.apiDashboards)
+	s.mux.HandleFunc("POST /api/dashboards", s.apiCreateDashboard)
 	s.mux.HandleFunc("GET /api/clusters", s.apiListClusters)
 	s.mux.HandleFunc("POST /api/clusters", s.apiCreateCluster)
 	s.mux.HandleFunc("GET /api/clusters/{id}", s.apiGetCluster)
+	s.mux.HandleFunc("GET /api/clusters/{id}/metrics", s.apiClusterMetrics)
 	s.mux.HandleFunc("POST /api/clusters/{id}/actions", s.apiClusterAction)
 	s.mux.HandleFunc("GET /api/clusters/{id}/nodes", s.apiListNodes)
 	s.mux.HandleFunc("GET /api/clusters/{id}/nodes/{nodeID}", s.apiNodeDetail)
@@ -193,22 +221,62 @@ func (s *Server) pageOf(data map[string]any) map[string]any { return data }
 
 // ------------------------------------------------------------ pages
 
+func (s *Server) canAccessCluster(r *http.Request, id string) bool {
+	sess := currentSession(r)
+	if sess == nil || sess.Role == "admin" || len(sess.ClusterIDs) == 0 {
+		return true
+	}
+	cluster := s.eng.GetCluster(id)
+	if sess.TenantID != "" && cluster != nil && cluster.TenantID != "" && cluster.TenantID != sess.TenantID {
+		return false
+	}
+	for _, allowed := range sess.ClusterIDs {
+		if allowed == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) visibleClusters(r *http.Request, clusters []*model.Cluster) []*model.Cluster {
+	sess := currentSession(r)
+	if sess == nil || sess.Role == "admin" && sess.TenantID == "" || len(sess.ClusterIDs) == 0 && sess.TenantID == "" {
+		return clusters
+	}
+	allowed := map[string]bool{}
+	for _, id := range sess.ClusterIDs {
+		allowed[id] = true
+	}
+	out := make([]*model.Cluster, 0, len(clusters))
+	for _, c := range clusters {
+		if sess.TenantID != "" && c.TenantID != "" && c.TenantID != sess.TenantID {
+			continue
+		}
+		if allowed[c.ID] || len(sess.ClusterIDs) == 0 {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (s *Server) pageDashboard(w http.ResponseWriter, r *http.Request) {
-	clusters := s.eng.ListClusters()
+	clusters := s.visibleClusters(r, s.eng.ListClusters())
 	stats := dashboardStats(clusters)
 	events := s.eng.ListEvents(12)
+	alerts := s.eng.ListAlerts("", "", 8)
 
 	data := map[string]any{
 		"HasNoClusters": len(clusters) == 0,
 		"Clusters":      decorateClusters(clusters),
 		"Stats":         stats,
 		"Events":        events,
+		"Alerts":        alerts,
 	}
 	s.render(w, r, http.StatusOK, "dashboard", ui.Layout(s.lang(), "dashboard", s.tr("page.dashboard.title"), s.tr("page.dashboard.sub"), s.engineMode(), s.theme(), data))
 }
 
 func (s *Server) pageClusters(w http.ResponseWriter, r *http.Request) {
-	all := s.eng.ListClusters()
+	all := s.visibleClusters(r, s.eng.ListClusters())
 	filter := clusterFilter{
 		Query:  r.URL.Query().Get("q"),
 		Status: r.URL.Query().Get("status"),
@@ -231,6 +299,9 @@ func (s *Server) pageClusters(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pageClusterDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c := s.eng.GetCluster(id)
+	if !s.canAccessCluster(r, id) {
+		c = nil
+	}
 	if c == nil {
 		s.notFoundPage(w, "Cluster tidak ditemukan")
 		return
@@ -358,6 +429,32 @@ func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", "Job "+job.Title, job.ClusterName, s.engineMode(), s.theme(), data))
 }
 
+func (s *Server) pageDashboards(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "dashboards", ui.Layout(s.lang(), "dashboards", s.tr("page.dashboards.title"), s.tr("page.dashboards.sub"), s.engineMode(), s.theme(), map[string]any{"Dashboards": s.eng.Snapshot().Dashboards}))
+}
+
+func (s *Server) pageHealthReport(w http.ResponseWriter, r *http.Request) {
+	clusters := s.visibleClusters(r, s.eng.ListClusters())
+	data := map[string]any{"Clusters": clusters, "Alerts": s.eng.ListAlerts("", "", 200), "GeneratedAt": time.Now()}
+	s.render(w, r, http.StatusOK, "health-report", ui.Layout(s.lang(), "health-report", s.tr("report.health.title"), s.tr("report.health.sub"), s.engineMode(), s.theme(), data))
+}
+
+func (s *Server) pageInventory(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "inventory", ui.Layout(s.lang(), "inventory", s.tr("page.inventory.title"), s.tr("page.inventory.sub"), s.engineMode(), s.theme(), map[string]any{"Inventory": s.eng.ListInventory()}))
+}
+
+func (s *Server) pageAlerts(w http.ResponseWriter, r *http.Request) {
+	data := map[string]any{"Alerts": s.eng.ListAlerts(r.URL.Query().Get("status"), r.URL.Query().Get("cluster"), 200)}
+	s.render(w, r, http.StatusOK, "alerts", ui.Layout(s.lang(), "alerts", s.tr("page.alerts.title"), s.tr("page.alerts.sub"), s.engineMode(), s.theme(), data))
+}
+
+func (s *Server) pageUsers(w http.ResponseWriter, r *http.Request) {
+	current := currentSession(r)
+	canManageUsers := !s.eng.AuthRequired() || (current != nil && current.Role == "admin")
+	data := map[string]any{"CanManageUsers": canManageUsers}
+	s.render(w, r, http.StatusOK, "users", ui.Layout(s.lang(), "users", s.tr("page.users.title"), s.tr("page.users.sub"), s.engineMode(), s.theme(), data))
+}
+
 func (s *Server) pageSettings(w http.ResponseWriter, r *http.Request) {
 	st := s.eng.Settings()
 	// Password SSH tidak pernah dikirim ke browser. Halaman hanya butuh tahu
@@ -453,6 +550,276 @@ func dashboardStats(clusters []*model.Cluster) dashStats {
 
 // ------------------------------------------------------------ API
 
+func (s *Server) apiDashboards(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"dashboards": s.eng.Snapshot().Dashboards})
+}
+func (s *Server) apiCreateDashboard(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Shared bool   `json:"shared"`
+		Layout any    `json:"layout"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("nama dashboard wajib diisi"))
+		return
+	}
+	owner := "anonymous"
+	if sess := currentSession(r); sess != nil {
+		owner = sess.Username
+	}
+	view := &model.DashboardView{ID: fmt.Sprintf("dash-%d", time.Now().UnixNano()), Name: strings.TrimSpace(in.Name), Owner: owner, Shared: in.Shared, Layout: in.Layout, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	s.eng.SaveDashboard(view)
+	writeJSON(w, http.StatusCreated, map[string]any{"dashboard": view})
+}
+
+func (s *Server) apiListTenants(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"tenants": s.eng.ListTenants()})
+}
+func (s *Server) apiCreateTenant(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name  string `json:"name"`
+		Quota int    `json:"quota_clusters"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("nama tenant wajib diisi"))
+		return
+	}
+	if in.Quota < 0 {
+		in.Quota = 0
+	}
+	tenant := &model.Tenant{ID: fmt.Sprintf("tenant-%d", time.Now().UnixNano()), Name: strings.TrimSpace(in.Name), QuotaClusters: in.Quota, CreatedAt: time.Now()}
+	s.eng.SaveTenant(tenant)
+	writeJSON(w, http.StatusCreated, map[string]any{"tenant": tenant})
+}
+
+func (s *Server) apiContainers(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"containers": s.eng.Snapshot().Containers})
+}
+func (s *Server) apiCreateContainerPlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Image  string `json:"image"`
+		Host   string `json:"host"`
+		Port   int    `json:"port"`
+		Engine string `json:"engine"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.Name == "" || in.Image == "" {
+		writeError(w, http.StatusBadRequest, errors.New("name dan image wajib diisi"))
+		return
+	}
+	item := &model.Container{ID: fmt.Sprintf("ctr-%d", time.Now().UnixNano()), Name: in.Name, Image: in.Image, Host: in.Host, Port: in.Port, Engine: in.Engine, Status: "planned", CreatedAt: time.Now()}
+	s.eng.SaveContainer(item)
+	writeJSON(w, http.StatusCreated, map[string]any{"container": item, "dry_run": true, "command": "docker run --name " + in.Name + " -p " + strconv.Itoa(in.Port) + " " + in.Image})
+}
+func (s *Server) apiContainerAction(w http.ResponseWriter, r *http.Request) {
+	id, action := r.PathValue("id"), r.PathValue("action")
+	st := s.eng.Snapshot()
+	var item *model.Container
+	for _, candidate := range st.Containers {
+		if candidate != nil && candidate.ID == id {
+			item = candidate
+			break
+		}
+	}
+	if item == nil {
+		writeError(w, http.StatusNotFound, errors.New("container tidak ditemukan"))
+		return
+	}
+	var cmd *exec.Cmd
+	switch action {
+	case "start":
+		cmd = exec.CommandContext(r.Context(), "docker", "start", item.Name)
+	case "stop":
+		cmd = exec.CommandContext(r.Context(), "docker", "stop", item.Name)
+	case "remove":
+		cmd = exec.CommandContext(r.Context(), "docker", "rm", "-f", item.Name)
+	case "status":
+		cmd = exec.CommandContext(r.Context(), "docker", "inspect", "--format", "{{.State.Status}}", item.Name)
+	default:
+		writeError(w, http.StatusBadRequest, errors.New("action container tidak dikenal"))
+		return
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		writeError(w, http.StatusBadGateway, fmt.Errorf("docker: %s", strings.TrimSpace(string(out))))
+		return
+	}
+	if action == "start" {
+		item.Status = "running"
+	} else if action == "stop" || action == "remove" {
+		item.Status = action
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"container": item, "output": strings.TrimSpace(string(out))})
+}
+
+func (s *Server) apiCloudPlans(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"plans": s.eng.Snapshot().CloudPlans})
+}
+func (s *Server) apiCreateCloudPlan(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Provider     string `json:"provider"`
+		Region       string `json:"region"`
+		InstanceType string `json:"instance_type"`
+		Count        int    `json:"count"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.Provider == "" || in.Region == "" || in.InstanceType == "" || in.Count < 1 {
+		writeError(w, http.StatusBadRequest, errors.New("provider, region, instance_type, count wajib diisi"))
+		return
+	}
+	plan := &model.CloudPlan{ID: fmt.Sprintf("cloud-%d", time.Now().UnixNano()), Provider: in.Provider, Region: in.Region, InstanceType: in.InstanceType, Count: in.Count, DryRun: true, Status: "planned", CreatedAt: time.Now()}
+	s.eng.SaveCloudPlan(plan)
+	writeJSON(w, http.StatusCreated, map[string]any{"plan": plan, "message": "dry-run plan dibuat; credential provider dan executor belum dikonfigurasi"})
+}
+
+func (s *Server) apiInventory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"inventory": s.eng.ListInventory()})
+}
+
+func (s *Server) apiDiscoverInventory(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Host string          `json:"host"`
+		SSH  model.SSHConfig `json:"ssh"`
+	}
+	if err := readJSON(r, &input); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(input.Host) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("host wajib diisi"))
+		return
+	}
+	item, err := engine.NewSSHProvisioner().DiscoverHost(r.Context(), strings.TrimSpace(input.Host), input.SSH)
+	if item != nil {
+		s.eng.SaveInventory(item)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"inventory": item})
+}
+
+func (s *Server) apiDeliveries(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"deliveries": s.eng.Snapshot().Deliveries})
+}
+
+func (s *Server) apiAlerts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 100
+	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 1000 {
+		limit = n
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"alerts": s.eng.ListAlerts(q.Get("status"), q.Get("cluster"), limit)})
+}
+
+func (s *Server) apiAcknowledgeAlert(w http.ResponseWriter, r *http.Request) {
+	actor := "api"
+	if sess := currentSession(r); sess != nil {
+		actor = sess.Username
+	}
+	alert, err := s.eng.AcknowledgeAlert(r.PathValue("id"), actor)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	s.auditSimple(r, "alert_acknowledge", alert.ClusterID, true, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"alert": alert})
+}
+
+func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
+	kind := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+	if kind == "" {
+		kind = "clusters"
+	}
+	st := s.eng.Snapshot()
+	var value any
+	switch kind {
+	case "clusters":
+		value = st.Clusters
+	case "backups":
+		value = st.Backups
+	case "jobs":
+		value = st.Jobs
+	case "audit":
+		value = s.eng.Audit("", "", false, 1000)
+	case "events":
+		value = st.Events
+	case "metrics":
+		value = map[string]any{}
+		for _, c := range st.Clusters {
+			if c != nil {
+				value.(map[string]any)[c.ID] = c.History
+			}
+		}
+	default:
+		writeError(w, http.StatusBadRequest, errors.New("tipe export tidak didukung"))
+		return
+	}
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="clustermaster-`+kind+`.csv"`)
+		if err := writeExportCSV(w, kind, value); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="clustermaster-`+kind+`.json"`)
+	writeJSON(w, http.StatusOK, map[string]any{"type": kind, "generated_at": time.Now(), "data": value})
+}
+
+func writeExportCSV(w http.ResponseWriter, kind string, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	var rows []map[string]any
+	if err := json.Unmarshal(encoded, &rows); err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		_, err := io.WriteString(w, "data\n")
+		return err
+	}
+	keys := make([]string, 0, len(rows[0]))
+	for key := range rows[0] {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	writer := csv.NewWriter(w)
+	if err := writer.Write(keys); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		values := make([]string, len(keys))
+		for i, key := range keys {
+			values[i] = fmt.Sprint(row[key])
+		}
+		if err := writer.Write(values); err != nil {
+			return err
+		}
+	}
+	writer.Flush()
+	return writer.Error()
+}
+
 func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -499,7 +866,7 @@ func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiListClusters(w http.ResponseWriter, r *http.Request) {
-	list := s.eng.ListClusters()
+	list := s.visibleClusters(r, s.eng.ListClusters())
 	for _, c := range list {
 		maskClusterSecrets(c)
 	}
@@ -507,6 +874,10 @@ func (s *Server) apiListClusters(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiGetCluster(w http.ResponseWriter, r *http.Request) {
+	if !s.canAccessCluster(r, r.PathValue("id")) {
+		writeError(w, http.StatusNotFound, errors.New("cluster tidak ditemukan"))
+		return
+	}
 	c := s.eng.GetCluster(r.PathValue("id"))
 	if c == nil {
 		writeError(w, http.StatusNotFound, errors.New("cluster tidak ditemukan"))
@@ -524,6 +895,89 @@ func maskClusterSecrets(c *model.Cluster) {
 	c.Config.ReplPassword = model.Mask(c.Config.ReplPassword)
 	c.Config.RootPassword = model.Mask(c.Config.RootPassword)
 	c.SSH.Password = model.Mask(c.SSH.Password)
+}
+
+func (s *Server) apiClusterMetrics(w http.ResponseWriter, r *http.Request) {
+	if !s.canAccessCluster(r, r.PathValue("id")) {
+		writeError(w, http.StatusNotFound, errors.New("cluster tidak ditemukan"))
+		return
+	}
+	c := s.eng.GetCluster(r.PathValue("id"))
+	if c == nil {
+		writeError(w, http.StatusNotFound, errors.New("cluster tidak ditemukan"))
+		return
+	}
+	limit := 0
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	from := int64(0)
+	if raw := r.URL.Query().Get("from"); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			from = n
+		}
+	}
+	to := int64(0)
+	if raw := r.URL.Query().Get("to"); raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			to = n
+		}
+	}
+	bucket := 0
+	if raw := r.URL.Query().Get("bucket"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			bucket = n
+		}
+	}
+	points := make([]model.MetricPoint, 0, len(c.History))
+	for _, point := range c.History {
+		if from > 0 && point.T < from || to > 0 && point.T > to {
+			continue
+		}
+		points = append(points, point)
+	}
+	if bucket > 1 && len(points) > bucket {
+		points = downsampleMetricPoints(points, bucket)
+	}
+	if limit > 0 && len(points) > limit {
+		points = points[len(points)-limit:]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cluster_id": c.ID, "from": from, "to": to, "bucket": bucket, "points": points})
+}
+
+func downsampleMetricPoints(points []model.MetricPoint, max int) []model.MetricPoint {
+	if max <= 0 || len(points) <= max {
+		return points
+	}
+	step := float64(len(points)) / float64(max)
+	out := make([]model.MetricPoint, 0, max)
+	for i := 0; i < max; i++ {
+		start := int(float64(i) * step)
+		end := int(float64(i+1) * step)
+		if end <= start {
+			end = start + 1
+		}
+		if end > len(points) {
+			end = len(points)
+		}
+		var p model.MetricPoint
+		for _, item := range points[start:end] {
+			p.T = item.T
+			p.QPS += item.QPS
+			p.Conn += item.Conn
+			p.CPU += item.CPU
+			p.Lag += item.Lag
+		}
+		count := end - start
+		p.QPS /= count
+		p.Conn /= count
+		p.CPU /= float64(count)
+		p.Lag /= float64(count)
+		out = append(out, p)
+	}
+	return out
 }
 
 func (s *Server) apiCreateCluster(w http.ResponseWriter, r *http.Request) {
@@ -606,6 +1060,8 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		Backup         *model.BackupSettings   `json:"backup"`
 		Query          *model.QuerySettings    `json:"query"`
 		Monitor        *model.MonitorSettings  `json:"monitor"`
+		Metrics        *model.MetricsSettings  `json:"metrics"`
+		Alerts         *model.AlertSettings    `json:"alerts"`
 		Failover       *model.FailoverSettings `json:"failover"`
 	}
 	if err := readJSON(r, &in); err != nil {
@@ -692,6 +1148,35 @@ func (s *Server) apiUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				next.IntervalSeconds = 0
 			}
 			st.Monitor = next
+		}
+		if in.Metrics != nil {
+			next := *in.Metrics
+			if next.RetentionPoints < 0 || next.RetentionPoints > 10000 {
+				next.RetentionPoints = 90
+			}
+			st.Metrics = next
+		}
+		if in.Alerts != nil {
+			next := *in.Alerts
+			if next.LagSeconds < 0 {
+				next.LagSeconds = 0
+			}
+			if next.Connections < 0 {
+				next.Connections = 0
+			}
+			if next.CPUPercent < 0 {
+				next.CPUPercent = 0
+			}
+			if next.DiskFreeMB < 0 {
+				next.DiskFreeMB = 0
+			}
+			if next.BackupAgeHours < 0 {
+				next.BackupAgeHours = 0
+			}
+			if next.CooldownMinutes < 1 {
+				next.CooldownMinutes = 15
+			}
+			st.Alerts = next
 		}
 		if in.Failover != nil {
 			st.Failover = *in.Failover

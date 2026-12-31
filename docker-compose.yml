@@ -1,0 +1,22 @@
+services:
+  cluster-master:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: cluster-master:latest
+    user: "0:0"
+    ports:
+      - "8080:8080"
+    environment:
+      CM_ADDR: ":8080"
+      CM_STATE: "/data/state.json"
+      CM_ADMIN_USER: "${CM_ADMIN_USER:-}"
+      CM_ADMIN_PASSWORD: "${CM_ADMIN_PASSWORD:-}"
+      CLUSTERMASTER_SECRET_KEY: "${CLUSTERMASTER_SECRET_KEY:-}"
+      CLUSTERMASTER_SSH_HOST_KEY: "${CLUSTERMASTER_SSH_HOST_KEY:-}"
+    volumes:
+      - cluster-master-data:/data
+    restart: unless-stopped
+
+volumes:
+  cluster-master-data:

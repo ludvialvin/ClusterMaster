@@ -1,98 +1,24 @@
 {{define "dashboard"}}
-<div class="space-y-6">
+<div class="space-y-5">
   {{if .HasNoClusters}}
-    <section class="card overflow-hidden">
-      <div class="mesh px-6 py-12 sm:px-10">
-        <div class="flex max-w-2xl flex-col gap-5 sm:flex-row sm:items-start">
-          <img src="/static/logo.svg" alt="" width="72" height="72" class="h-16 w-16 shrink-0 rounded-2xl shadow-[0_16px_40px_-16px_rgba(6,182,212,0.85)] sm:h-[72px] sm:w-[72px]">
-          <div class="min-w-0">
-          <span class="badge border-cyan-400/30 bg-cyan-400/10 text-cyan-300">{{t "dashboard.start_badge"}}</span>
-          <h2 class="mt-4 text-2xl font-semibold tracking-tight text-white sm:text-3xl">{{t "dashboard.hero.title"}}</h2>
-          <p class="mt-3 text-sm leading-relaxed text-slate-400">{{t "dashboard.hero.body_a"}} <span class="text-slate-200">{{t "dashboard.hero.replication"}}</span> {{t "dashboard.hero.body_b"}} <span class="text-slate-200">{{t "dashboard.hero.group_replication"}}</span> {{t "dashboard.hero.body_c"}}</p>
-          <div class="mt-6 flex flex-wrap gap-3">
-            <a href="/deploy" class="btn btn-primary">{{t "dashboard.hero.deploy_first"}}</a>
-            <a href="/deploy?type=group_replication" class="btn btn-ghost">{{t "dashboard.hero.try_gr"}}</a>
-          </div>
-          </div>
-        </div>
-      </div>
-    </section>
+  <section class="card overflow-hidden"><div class="mesh px-6 py-14 sm:px-10"><div class="max-w-3xl"><span class="badge border-cyan-400/30 bg-cyan-400/10 text-cyan-300">{{t "dashboard.start_badge"}}</span><h2 class="mt-4 text-3xl font-semibold tracking-tight text-white">{{t "dashboard.hero.title"}}</h2><p class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-400">{{t "dashboard.hero.body_a"}} <span class="text-slate-200">{{t "dashboard.hero.replication"}}</span> {{t "dashboard.hero.body_b"}} <span class="text-slate-200">{{t "dashboard.hero.group_replication"}}</span> {{t "dashboard.hero.body_c"}}</p><div class="mt-6 flex flex-wrap gap-3"><a href="/deploy" class="btn btn-primary">{{t "dashboard.hero.deploy_first"}}</a><a href="/inventory" class="btn btn-ghost">{{t "nav.inventory"}}</a></div></div></div></section>
   {{else}}
-    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div class="card p-4">
-        <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">{{t "dashboard.stat.clusters"}}</p>
-        <p class="mt-2 text-3xl font-semibold tracking-tight text-white">{{.Stats.Clusters}}</p>
-        <p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.healthy_count" .Stats.Healthy .Stats.Attention}}</p>
-      </div>
-      <div class="card p-4">
-        <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">{{t "dashboard.stat.nodes_online"}}</p>
-        <p class="mt-2 text-3xl font-semibold tracking-tight text-white">{{.Stats.Online}}<span class="text-base text-slate-500">/{{.Stats.Nodes}}</span></p>
-        <p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.nodes_offline" .Stats.Offline}}</p>
-      </div>
-      <div class="card p-4">
-        <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">{{t "dashboard.stat.qps"}}</p>
-        <p class="mt-2 text-3xl font-semibold tracking-tight text-cyan-300">{{.Stats.QPS}}</p>
-        <p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.connections" .Stats.Conn}}</p>
-      </div>
-      <div class="card p-4">
-        <p class="text-[11px] font-medium uppercase tracking-wider text-slate-500">{{t "dashboard.stat.max_lag"}}</p>
-        <p class="mt-2 text-3xl font-semibold tracking-tight {{if gt .Stats.MaxLag 30.0}}text-amber-300{{else}}text-emerald-300{{end}}">{{printf "%.1f" .Stats.MaxLag}}<span class="text-base text-slate-500">s</span></p>
-        <p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.lag_note"}}</p>
-      </div>
-    </div>
+  <div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-400">{{t "dashboard.kicker"}}</p><h2 class="mt-1 text-2xl font-semibold tracking-tight text-white">{{t "dashboard.overview_title"}}</h2></div><div class="flex flex-wrap gap-2"><a href="/deploy" class="btn btn-primary btn-xs">+ {{t "nav.deploy"}}</a><a href="/alerts" class="btn btn-ghost btn-xs">{{t "nav.alerts"}}</a><a href="/report/health" class="btn btn-ghost btn-xs">{{t "dashboard.report"}}</a></div></div>
 
-    <div class="grid gap-6 xl:grid-cols-3">
-      <section class="xl:col-span-2">
-        <div class="mb-3 flex items-center justify-between">
-          <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "dashboard.section.clusters"}}</h2>
-          <a href="/clusters" class="text-xs text-cyan-400 hover:text-cyan-300">{{t "common.view_all"}} →</a>
-        </div>
-        <div class="grid gap-4 sm:grid-cols-2">
-          {{range .Clusters}}
-            <a href="/clusters/{{.ID}}" class="card card-hover group block p-5" data-cluster-card="{{.ID}}">
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <p class="truncate text-base font-semibold tracking-tight text-white group-hover:text-cyan-100">{{.Name}}</p>
-                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {{template "type-badge" .}}
-                    <span class="badge border-white/10 bg-white/5 text-slate-400">{{topologyLabel .Topology}}</span>
-                  </div>
-                </div>
-                <span class="shrink-0" data-cluster-status="{{.ID}}">{{template "cluster-badge" .}}</span>
-              </div>
-              <div class="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div class="rounded-xl bg-white/[0.03] py-2">
-                  <p class="text-sm font-semibold text-white">{{.OnlineCount}}/{{.TotalCount}}</p>
-                  <p class="text-[10px] uppercase tracking-wider text-slate-500">{{t "dashboard.stat.node"}}</p>
-                </div>
-                <div class="rounded-xl bg-white/[0.03] py-2">
-                  <p class="text-sm font-semibold text-cyan-300" data-cluster-qps="{{.ID}}">{{.LastQPS}}</p>
-                  <p class="text-[10px] uppercase tracking-wider text-slate-500">qps</p>
-                </div>
-                <div class="rounded-xl bg-white/[0.03] py-2">
-                  <p class="text-sm font-semibold text-slate-200" data-cluster-lag="{{.ID}}">{{printf "%.1f" .MaxLag}}s</p>
-                  <p class="text-[10px] uppercase tracking-wider text-slate-500">lag</p>
-                </div>
-              </div>
-              <div class="mt-3 h-12">
-                {{template "sparkline" (spark .SparkID .QPSSeries "#22d3ee")}}
-              </div>
-            </a>
-          {{end}}
-        </div>
-      </section>
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="card dashboard-stat border-l-2 border-l-emerald-400 p-4"><div class="flex items-center justify-between"><p class="dashboard-label">{{t "dashboard.health"}}</p><span class="h-2 w-2 rounded-full bg-emerald-400"></span></div><p class="mt-3 text-2xl font-semibold text-white">{{.Stats.Healthy}} <span class="text-sm font-normal text-slate-500">/ {{.Stats.Clusters}}</span></p><p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.healthy_count" .Stats.Healthy .Stats.Attention}}</p></div>
+    <div class="card dashboard-stat border-l-2 border-l-cyan-400 p-4"><p class="dashboard-label">{{t "dashboard.stat.nodes_online"}}</p><p class="mt-3 text-2xl font-semibold text-white">{{.Stats.Online}}<span class="text-sm font-normal text-slate-500">/{{.Stats.Nodes}}</span></p><p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.nodes_offline" .Stats.Offline}}</p></div>
+    <div class="card dashboard-stat border-l-2 border-l-violet-400 p-4"><p class="dashboard-label">{{t "dashboard.stat.qps"}}</p><p class="mt-3 text-2xl font-semibold text-violet-300">{{.Stats.QPS}}</p><p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.connections" .Stats.Conn}}</p></div>
+    <div class="card dashboard-stat border-l-2 border-l-amber-400 p-4"><p class="dashboard-label">{{t "dashboard.stat.max_lag"}}</p><p class="mt-3 text-2xl font-semibold {{if gt .Stats.MaxLag 30.0}}text-amber-300{{else}}text-emerald-300{{end}}">{{printf "%.1f" .Stats.MaxLag}}<span class="text-sm font-normal text-slate-500">s</span></p><p class="mt-1 text-xs text-slate-500">{{t "dashboard.stat.lag_note"}}</p></div>
+  </div>
 
-      <section class="space-y-3">
-        <h2 class="text-sm font-semibold tracking-tight text-slate-200">{{t "dashboard.section.activity"}}</h2>
-        <div class="card divide-y divide-white/5 p-1">
-          {{range .Events}}
-            <div class="px-3">{{template "event-row" .}}</div>
-          {{else}}
-            <p class="px-4 py-8 text-center text-xs text-slate-500">{{t "dashboard.no_activity"}}</p>
-          {{end}}
-        </div>
-      </section>
-    </div>
+  <div class="grid gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(19rem,.75fr)]">
+    <section class="card overflow-hidden"><div class="flex items-center justify-between border-b border-white/5 px-5 py-4"><div><h3 class="text-sm font-semibold text-slate-200">{{t "dashboard.section.clusters"}}</h3><p class="mt-1 text-[11px] text-slate-500">{{t "dashboard.cluster_monitor_hint"}}</p></div><a href="/clusters" class="text-xs text-cyan-400 hover:text-cyan-300">{{t "common.view_all"}} →</a></div><div class="hidden overflow-x-auto md:block"><table class="w-full min-w-[ fortyrem] text-left text-xs"><thead class="border-b border-white/5 bg-white/[0.02] text-[10px] uppercase tracking-wider text-slate-500"><tr><th class="px-5 py-3">{{t "dashboard.cluster"}}</th><th class="px-4 py-3">{{t "dashboard.state"}}</th><th class="px-4 py-3">{{t "dashboard.nodes"}}</th><th class="px-4 py-3">QPS</th><th class="px-4 py-3">Lag</th><th class="px-5 py-3 text-right">{{t "dashboard.action"}}</th></tr></thead><tbody class="divide-y divide-white/5">{{range .Clusters}}<tr class="group hover:bg-white/[0.025]" data-cluster-card="{{.ID}}"><td class="px-5 py-4"><a href="/clusters/{{.ID}}" class="font-medium text-slate-200 group-hover:text-cyan-300">{{.Name}}</a><span class="mt-1 block text-[11px] text-slate-500">{{typeLabel .Type}} · {{topologyLabel .Topology}}</span></td><td class="px-4 py-4" data-cluster-status="{{.ID}}">{{template "cluster-badge" .}}</td><td class="px-4 py-4 text-slate-300">{{.OnlineCount}}/{{.TotalCount}}</td><td class="px-4 py-4 font-mono text-cyan-300" data-cluster-qps="{{.ID}}">{{.LastQPS}}</td><td class="px-4 py-4 font-mono text-slate-300" data-cluster-lag="{{.ID}}">{{printf "%.1fs" .MaxLag}}</td><td class="px-5 py-4 text-right"><a href="/clusters/{{.ID}}" class="btn btn-ghost btn-xs">{{t "common.detail"}} →</a></td></tr>{{end}}</tbody></table></div><div class="divide-y divide-white/5 md:hidden">{{range .Clusters}}<a href="/clusters/{{.ID}}" class="block p-4 hover:bg-white/[0.025]"><div class="flex justify-between gap-3"><span class="font-medium text-slate-200">{{.Name}}</span>{{template "cluster-badge" .}}</div><div class="mt-3 grid grid-cols-3 gap-2 text-center"><div class="rounded-lg bg-white/[0.03] py-2 text-xs text-slate-300">{{.OnlineCount}}/{{.TotalCount}}<span class="block text-[10px] text-slate-500">nodes</span></div><div class="rounded-lg bg-white/[0.03] py-2 text-xs text-cyan-300">{{.LastQPS}}<span class="block text-[10px] text-slate-500">qps</span></div><div class="rounded-lg bg-white/[0.03] py-2 text-xs text-amber-300">{{printf "%.1fs" .MaxLag}}<span class="block text-[10px] text-slate-500">lag</span></div></div></a>{{end}}</div></section>
+
+    <section class="card overflow-hidden"><div class="flex items-center justify-between border-b border-white/5 px-5 py-4"><div><h3 class="text-sm font-semibold text-slate-200">{{t "dashboard.alert_center"}}</h3><p class="mt-1 text-[11px] text-slate-500">{{t "dashboard.alert_hint"}}</p></div><a href="/alerts" class="text-xs text-cyan-400">{{t "common.view_all"}}</a></div><div class="divide-y divide-white/5">{{range .Alerts}}<a href="/alerts" class="block px-5 py-4 hover:bg-white/[0.025]"><div class="flex gap-3"><span class="mt-1 h-2 w-2 shrink-0 rounded-full {{if eq .Severity "error"}}bg-rose-400{{else}}bg-amber-400{{end}}"></span><div class="min-w-0"><p class="text-xs leading-relaxed text-slate-300">{{.Message}}</p><p class="mt-1 text-[11px] text-slate-600">{{.ClusterName}} · {{.Status}}</p></div></div></a>{{else}}<p class="px-5 py-10 text-center text-xs text-slate-500">{{t "alerts.empty"}}</p>{{end}}</div></section>
+  </div>
+
+  <div class="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(18rem,.7fr)]"><section class="card overflow-hidden"><div class="flex items-center justify-between border-b border-white/5 px-5 py-4"><h3 class="text-sm font-semibold text-slate-200">{{t "dashboard.section.activity"}}</h3><a href="/api/export?type=events&format=csv" class="text-xs text-cyan-400">CSV</a></div><div class="divide-y divide-white/5">{{range .Events}}<div class="px-3">{{template "event-row" .}}</div>{{else}}<p class="px-5 py-10 text-center text-xs text-slate-500">{{t "dashboard.no_activity"}}</p>{{end}}</div></section><section class="card p-5"><h3 class="text-sm font-semibold text-slate-200">{{t "dashboard.quick_actions"}}</h3><div class="mt-4 space-y-2"><a href="/deploy" class="dashboard-action"><span class="bg-cyan-400/10 text-cyan-300">+</span>{{t "dashboard.quick_deploy"}}<b>→</b></a><a href="/inventory" class="dashboard-action"><span class="bg-violet-400/10 text-violet-300">⌁</span>{{t "dashboard.quick_inventory"}}<b>→</b></a><a href="/backups" class="dashboard-action"><span class="bg-emerald-400/10 text-emerald-300">✓</span>{{t "dashboard.quick_backup"}}<b>→</b></a><a href="/settings" class="dashboard-action"><span class="bg-slate-400/10 text-slate-300">⚙</span>{{t "dashboard.quick_settings"}}<b>→</b></a></div></section></div>
   {{end}}
 </div>
 {{end}}

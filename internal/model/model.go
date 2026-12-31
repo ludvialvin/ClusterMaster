@@ -164,6 +164,7 @@ type MetricPoint struct {
 type Cluster struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
+	TenantID string `json:"tenant_id,omitempty"`
 	Type     string `json:"type"`
 	Topology string `json:"topology"`
 	// Engine adalah mesin database cluster: "mysql" (default) atau "postgres".
@@ -223,6 +224,29 @@ type Event struct {
 	Message     string    `json:"message"`
 }
 
+const (
+	AlertOpen         = "open"
+	AlertAcknowledged = "acknowledged"
+	AlertResolved     = "resolved"
+)
+
+// Alert adalah lifecycle record untuk threshold atau health incident.
+type Alert struct {
+	ID             string     `json:"id"`
+	Key            string     `json:"key"`
+	ClusterID      string     `json:"cluster_id,omitempty"`
+	ClusterName    string     `json:"cluster_name,omitempty"`
+	Severity       string     `json:"severity"`
+	Kind           string     `json:"kind"`
+	Message        string     `json:"message"`
+	Status         string     `json:"status"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
+	AcknowledgedBy string     `json:"acknowledged_by,omitempty"`
+	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
+}
+
 // Pilihan tema tampilan.
 const (
 	ThemeSystem = "system"
@@ -246,6 +270,10 @@ type Settings struct {
 	Query QuerySettings `json:"query,omitempty"`
 	// Monitor mengatur polling status node pada mode SSH.
 	Monitor MonitorSettings `json:"monitor,omitempty"`
+	// Metrics mengatur retensi history metrik.
+	Metrics MetricsSettings `json:"metrics,omitempty"`
+	// Alerts mengatur threshold alert operasional.
+	Alerts AlertSettings `json:"alerts,omitempty"`
 	// Failover mengatur promosi primary otomatis.
 	Failover FailoverSettings `json:"failover,omitempty"`
 }
@@ -263,6 +291,23 @@ type MonitorSettings struct {
 	Enabled bool `json:"enabled,omitempty"`
 	// IntervalSeconds adalah jeda antar polling (default 30 detik, minimum 10).
 	IntervalSeconds int `json:"interval_seconds,omitempty"`
+}
+
+// MetricsSettings mengatur jumlah titik history metrik yang disimpan.
+type MetricsSettings struct {
+	// RetentionPoints adalah jumlah titik terakhir; default 90, maksimum 10000.
+	RetentionPoints int `json:"retention_points,omitempty"`
+}
+
+// AlertSettings mengatur threshold dan cooldown alert.
+type AlertSettings struct {
+	Enabled         bool    `json:"enabled,omitempty"`
+	LagSeconds      float64 `json:"lag_seconds,omitempty"`
+	Connections     int     `json:"connections,omitempty"`
+	CPUPercent      float64 `json:"cpu_percent,omitempty"`
+	DiskFreeMB      int64   `json:"disk_free_mb,omitempty"`
+	BackupAgeHours  int     `json:"backup_age_hours,omitempty"`
+	CooldownMinutes int     `json:"cooldown_minutes,omitempty"`
 }
 
 // QuerySettings mengatur pembatasan query console.
@@ -329,6 +374,14 @@ func EffectiveTheme(t string) string {
 	return ThemeDark
 }
 
+// Tenant adalah workspace isolasi resource.
+type Tenant struct {
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	QuotaClusters int       `json:"quota_clusters,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
 // State adalah seluruh state yang dipersist ke disk.
 type State struct {
 	SchemaVersion int                `json:"schema_version"`
@@ -337,6 +390,12 @@ type State struct {
 	Clusters      []*Cluster         `json:"clusters"`
 	Jobs          []*Job             `json:"jobs"`
 	Events        []*Event           `json:"events"`
+	Alerts        []*Alert           `json:"alerts,omitempty"`
+	Inventory     []*InventoryHost   `json:"inventory,omitempty"`
+	Containers    []*Container       `json:"containers,omitempty"`
+	CloudPlans    []*CloudPlan       `json:"cloud_plans,omitempty"`
+	Deliveries    []*Delivery        `json:"deliveries,omitempty"`
+	Dashboards    []*DashboardView   `json:"dashboards,omitempty"`
 	Targets       []*BackupTarget    `json:"backup_targets"`
 	Schedules     []*BackupSchedule  `json:"backup_schedules"`
 	Backups       []*Backup          `json:"backups"`
@@ -344,6 +403,7 @@ type State struct {
 	// Users dan Sessions untuk autentikasi (kosong = belum ada akun).
 	Users    []*auth.User    `json:"users,omitempty"`
 	Sessions []*auth.Session `json:"sessions,omitempty"`
+	Tenants  []*Tenant       `json:"tenants,omitempty"`
 }
 
 // ---------------------------------------------------------------- helpers

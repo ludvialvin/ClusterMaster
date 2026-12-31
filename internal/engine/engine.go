@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -19,10 +20,11 @@ import (
 )
 
 const (
-	maxEvents  = 300
-	maxJobLogs = 2000
-	maxHistory = 90
-	jobTimeout = 20 * time.Minute
+	maxEvents       = 300
+	maxJobLogs      = 2000
+	maxHistory      = 90
+	maxHistoryLimit = 10000
+	jobTimeout      = 20 * time.Minute
 )
 
 // SSEEvent adalah sebuah event yang dikirim ke klien melalui Server-Sent Events.
@@ -101,6 +103,9 @@ type Engine struct {
 	// notifier mengirim event ke webhook sesuai settings.webhook.
 	notifier *notify.Client
 
+	// alertLast menyimpan waktu alert terakhir per cluster dan jenis threshold.
+	alertLast map[string]time.Time
+
 	// lang menyimpan bahasa antarmuka aktif secara atomik agar dapat dibaca
 	// tanpa mengambil e.mu (banyak pemanggil sudah memegang lock tersebut).
 	lang atomic.Value
@@ -124,9 +129,10 @@ func New(st *model.State, storer *store.Store) *Engine {
 			model.ModeSandbox: sbx,
 			model.ModeSSH:     NewSSHProvisioner(),
 		},
-		queryLog: model.NewQueryHistory(),
-		auditLog: model.NewAuditLog(),
-		notifier: notify.NewClient(),
+		queryLog:  model.NewQueryHistory(),
+		auditLog:  model.NewAuditLog(),
+		notifier:  notify.NewClient(),
+		alertLast: map[string]time.Time{},
 	}
 	e.reconcile()
 	e.lang.Store(i18n.Normalize(st.Settings.Language))
@@ -146,6 +152,12 @@ func normalizeState(st *model.State) {
 	}
 	st.Settings.Theme = model.NormalizeTheme(st.Settings.Theme)
 	st.Settings.Language = i18n.Normalize(st.Settings.Language)
+	if st.Settings.Metrics.RetentionPoints <= 0 || st.Settings.Metrics.RetentionPoints > maxHistoryLimit {
+		st.Settings.Metrics.RetentionPoints = maxHistory
+	}
+	if st.Settings.Alerts.CooldownMinutes <= 0 {
+		st.Settings.Alerts.CooldownMinutes = 15
+	}
 	if st.Clusters == nil {
 		st.Clusters = []*model.Cluster{}
 	}
@@ -154,6 +166,27 @@ func normalizeState(st *model.State) {
 	}
 	if st.Events == nil {
 		st.Events = []*model.Event{}
+	}
+	if st.Alerts == nil {
+		st.Alerts = []*model.Alert{}
+	}
+	if st.Inventory == nil {
+		st.Inventory = []*model.InventoryHost{}
+	}
+	if st.Containers == nil {
+		st.Containers = []*model.Container{}
+	}
+	if st.CloudPlans == nil {
+		st.CloudPlans = []*model.CloudPlan{}
+	}
+	if st.Deliveries == nil {
+		st.Deliveries = []*model.Delivery{}
+	}
+	if st.Dashboards == nil {
+		st.Dashboards = []*model.DashboardView{}
+	}
+	if st.Tenants == nil {
+		st.Tenants = []*model.Tenant{}
 	}
 	if st.Targets == nil {
 		st.Targets = []*model.BackupTarget{}
@@ -605,19 +638,214 @@ func (e *Engine) eventLocked(cluster *model.Cluster, node *model.Node, severity,
 
 // pendingNotifyLocked menyiapkan pengiriman webhook tanpa memanggil jaringan
 // sambil memegang lock. Event dikirim oleh goroutine terpisah.
+func (e *Engine) checkMetricAlertsLocked(c *model.Cluster, pt model.MetricPoint) {
+	cfg := e.st.Settings.Alerts
+	if !cfg.Enabled || c == nil {
+		return
+	}
+	cooldown := time.Duration(cfg.CooldownMinutes) * time.Minute
+	if cooldown <= 0 {
+		cooldown = 15 * time.Minute
+	}
+	checks := []struct {
+		kind    string
+		active  bool
+		message string
+	}{
+		{"health", c.Status != model.StatusHealthy, fmt.Sprintf("Alert: cluster %s status is %s", c.Name, c.Status)},
+		{"lag", cfg.LagSeconds > 0 && pt.Lag >= cfg.LagSeconds, fmt.Sprintf("Alert: cluster %s replication lag %.1fs exceeds %.1fs", c.Name, pt.Lag, cfg.LagSeconds)},
+		{"connections", cfg.Connections > 0 && pt.Conn >= cfg.Connections, fmt.Sprintf("Alert: cluster %s has %d connections, threshold %d", c.Name, pt.Conn, cfg.Connections)},
+		{"cpu", cfg.CPUPercent > 0 && pt.CPU >= cfg.CPUPercent, fmt.Sprintf("Alert: cluster %s CPU %.1f%% exceeds %.1f%%", c.Name, pt.CPU, cfg.CPUPercent)},
+		{"disk", false, fmt.Sprintf("Alert: cluster %s disk usage is high", c.Name)},
+	}
+	if e.alertLast == nil {
+		e.alertLast = map[string]time.Time{}
+	}
+	if cfg.DiskFreeMB > 0 {
+		low := false
+		for _, node := range c.Nodes {
+			if node != nil && node.Info != nil && node.Info.DiskFreeMB > 0 && node.Info.DiskFreeMB < cfg.DiskFreeMB {
+				low = true
+			}
+		}
+		for i := range checks {
+			if checks[i].kind == "disk" {
+				checks[i].active = low
+				break
+			}
+		}
+	}
+	if cfg.BackupAgeHours > 0 {
+		latest := time.Time{}
+		for _, backup := range e.st.Backups {
+			if backup != nil && backup.ClusterID == c.ID && backup.Status == model.BackupSuccess && backup.StartedAt.After(latest) {
+				latest = backup.StartedAt
+			}
+		}
+		old := latest.IsZero() || time.Since(latest) >= time.Duration(cfg.BackupAgeHours)*time.Hour
+		checks = append(checks, struct {
+			kind    string
+			active  bool
+			message string
+		}{"backup_age", old, fmt.Sprintf("Alert: cluster %s has no successful backup within %d hours", c.Name, cfg.BackupAgeHours)})
+	}
+	for _, check := range checks {
+		key := c.ID + ":" + check.kind
+		if !check.active {
+			for _, alert := range e.st.Alerts {
+				if alert.Key == key && alert.Status != model.AlertResolved {
+					now := time.Now()
+					alert.Status, alert.UpdatedAt, alert.ResolvedAt = model.AlertResolved, now, &now
+				}
+			}
+			continue
+		}
+		if last := e.alertLast[key]; !last.IsZero() && time.Since(last) < cooldown {
+			continue
+		}
+		e.alertLast[key] = time.Now()
+		e.upsertAlertLocked(c, check.kind, model.SeverityWarning, check.message)
+		e.eventLocked(c, nil, model.SeverityWarning, check.message)
+	}
+}
+
+func (e *Engine) upsertAlertLocked(c *model.Cluster, kind, severity, message string) *model.Alert {
+	key := c.ID + ":" + kind
+	now := time.Now()
+	for _, alert := range e.st.Alerts {
+		if alert.Key != key || alert.Status == model.AlertResolved {
+			continue
+		}
+		alert.Message = message
+		alert.UpdatedAt = now
+		return alert
+	}
+	alert := &model.Alert{ID: newID("alert"), Key: key, ClusterID: c.ID, ClusterName: c.Name, Kind: kind, Severity: severity, Message: message, Status: model.AlertOpen, CreatedAt: now, UpdatedAt: now}
+	e.st.Alerts = append(e.st.Alerts, alert)
+	if len(e.st.Alerts) > maxEvents {
+		e.st.Alerts = e.st.Alerts[len(e.st.Alerts)-maxEvents:]
+	}
+	return alert
+}
+
+func (e *Engine) ListInventory() []*model.InventoryHost {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneJSON(e.st.Inventory)
+}
+
+func (e *Engine) SaveContainer(item *model.Container) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.st.Containers = append(e.st.Containers, item)
+	e.saveLocked()
+}
+
+func (e *Engine) SaveDashboard(item *model.DashboardView) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.st.Dashboards = append(e.st.Dashboards, item)
+	e.saveLocked()
+}
+
+func (e *Engine) SaveCloudPlan(item *model.CloudPlan) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.st.CloudPlans = append(e.st.CloudPlans, item)
+	e.saveLocked()
+}
+
+func (e *Engine) ListTenants() []*model.Tenant {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneJSON(e.st.Tenants)
+}
+func (e *Engine) SaveTenant(item *model.Tenant) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.st.Tenants = append(e.st.Tenants, item)
+	e.saveLocked()
+}
+
+func (e *Engine) SaveInventory(item *model.InventoryHost) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i, old := range e.st.Inventory {
+		if old.ID == item.ID {
+			e.st.Inventory[i] = item
+			e.saveLocked()
+			return
+		}
+	}
+	e.st.Inventory = append(e.st.Inventory, item)
+	e.saveLocked()
+}
+
+func (e *Engine) ListAlerts(status, clusterID string, limit int) []*model.Alert {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := make([]*model.Alert, 0)
+	for i := len(e.st.Alerts) - 1; i >= 0 && (limit <= 0 || len(out) < limit); i-- {
+		a := e.st.Alerts[i]
+		if status != "" && a.Status != status || clusterID != "" && a.ClusterID != clusterID {
+			continue
+		}
+		out = append(out, cloneJSON(a))
+	}
+	return out
+}
+
+func (e *Engine) AcknowledgeAlert(id, actor string) (*model.Alert, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, alert := range e.st.Alerts {
+		if alert.ID != id {
+			continue
+		}
+		if alert.Status == model.AlertResolved {
+			return cloneJSON(alert), nil
+		}
+		now := time.Now()
+		alert.Status = model.AlertAcknowledged
+		alert.UpdatedAt = now
+		alert.AcknowledgedAt = &now
+		alert.AcknowledgedBy = actor
+		e.saveLocked()
+		return cloneJSON(alert), nil
+	}
+	return nil, errors.New("alert tidak ditemukan")
+}
+
 func (e *Engine) pendingNotifyLocked(ev *model.Event) {
 	cfg := e.st.Settings.Webhook
 	if e.notifier == nil || !cfg.ShouldSend(ev.Severity) {
 		return
 	}
-	ne := notify.Event{
-		Cluster: ev.ClusterName, Node: ev.NodeName,
-		Severity: ev.Severity, Message: ev.Message, Time: ev.Time,
+	ne := notify.Event{Cluster: ev.ClusterName, Node: ev.NodeName, Severity: ev.Severity, Message: ev.Message, Time: ev.Time}
+	delivery := &model.Delivery{ID: newID("delivery"), Channel: cfg.Format, Severity: ev.Severity, Message: ev.Message, Status: "pending", CreatedAt: time.Now()}
+	e.st.Deliveries = append(e.st.Deliveries, delivery)
+	if len(e.st.Deliveries) > maxEvents {
+		e.st.Deliveries = e.st.Deliveries[len(e.st.Deliveries)-maxEvents:]
 	}
+	e.saveLocked()
 	e.wg.Add(1)
 	go func() {
 		defer e.wg.Done()
-		if err := e.notifier.Send(cfg, ne); err != nil {
+		err := e.notifier.Send(cfg, ne)
+		e.mu.Lock()
+		for _, item := range e.st.Deliveries {
+			if item.ID == delivery.ID {
+				item.Attempts = 3
+				item.Status = "sent"
+				if err != nil {
+					item.Status, item.Error = "failed", err.Error()
+				}
+				break
+			}
+		}
+		e.saveLocked()
+		e.mu.Unlock()
+		if err != nil {
 			log.Printf("notify: gagal mengirim webhook: %v", err)
 		}
 	}()

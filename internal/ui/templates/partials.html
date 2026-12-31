@@ -21,7 +21,7 @@
     </linearGradient>
   </defs>
   <path d="{{.FillPath}}" fill="url(#spark-{{.ID}})"/>
-  <path d="{{.LinePath}}" fill="none" stroke="{{.Color}}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+  <path d="{{.LinePath}}" fill="none" stroke="{{.Color}}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" data-metric-series="{{if eq .ID "m-qps"}}qps{{else if eq .ID "m-conn"}}conn{{else if eq .ID "m-lag"}}lag{{else if eq .ID "m-cpu"}}cpu{{end}}"/>
 </svg>
 {{end}}
 

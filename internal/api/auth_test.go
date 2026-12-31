@@ -37,12 +37,25 @@ func doAuth(t *testing.T, method, url, token string, body any) (int, map[string]
 	return resp.StatusCode, out
 }
 
-// TestAuthDisabledWithoutUsers memastikan instalasi baru tanpa akun tetap terbuka.
-func TestAuthDisabledWithoutUsers(t *testing.T) {
+// TestSetupRequiredWithoutUsers memastikan instalasi baru wajib membuat admin.
+func TestSetupRequiredWithoutUsers(t *testing.T) {
 	ts, _ := newTestServer(t)
-	code, _ := doAuth(t, "GET", ts.URL+"/api/clusters", "", nil)
-	if code != 200 {
-		t.Fatalf("tanpa akun seharusnya terbuka, dapat %d", code)
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Get(ts.URL + "/clusters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/setup" {
+		t.Fatalf("redirect setup: %d -> %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	code, _ := doAuth(t, "POST", ts.URL+"/api/auth/setup", "", map[string]any{"username": "admin", "password": "admin12345", "confirm_password": "admin12345"})
+	if code != http.StatusCreated {
+		t.Fatalf("setup admin: %d", code)
+	}
+	code, _ = doAuth(t, "POST", ts.URL+"/api/auth/setup", "", map[string]any{"username": "other", "password": "other12345", "confirm_password": "other12345"})
+	if code != http.StatusConflict {
+		t.Fatalf("setup kedua: %d", code)
 	}
 }
 

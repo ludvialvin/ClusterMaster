@@ -29,15 +29,21 @@ type User struct {
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"password_hash"`
 	Role         string    `json:"role"`
+	Permissions  []string  `json:"permissions,omitempty"`
+	ClusterIDs   []string  `json:"cluster_ids,omitempty"`
+	TenantID     string    `json:"tenant_id,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
 // Session adalah sesi login yang aktif.
 type Session struct {
-	Token     string    `json:"token"`
-	Username  string    `json:"username"`
-	Role      string    `json:"role"`
-	ExpiresAt time.Time `json:"expires_at"`
+	Token       string    `json:"token"`
+	Username    string    `json:"username"`
+	Role        string    `json:"role"`
+	Permissions []string  `json:"permissions,omitempty"`
+	ClusterIDs  []string  `json:"cluster_ids,omitempty"`
+	TenantID    string    `json:"tenant_id,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // NormalizeRole menormalkan peran; nilai tak dikenal menjadi viewer (paling

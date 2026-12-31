@@ -5,7 +5,11 @@
       <h2 class="text-2xl font-semibold tracking-tight text-white">{{t "page.backups.title"}}</h2>
       <p class="mt-1 text-xs text-slate-500">{{t "backups.page.hint"}}</p>
     </div>
-    <button class="btn btn-primary btn-xs" id="target-new">+ {{t "backups.new_target"}}</button>
+    <div class="flex gap-2">
+      <a href="/api/export?type=backups&format=json" class="btn btn-ghost btn-xs">JSON</a>
+      <a href="/api/export?type=backups&format=csv" class="btn btn-ghost btn-xs">CSV</a>
+      <button class="btn btn-primary btn-xs" id="target-new">+ {{t "backups.new_target"}}</button>
+    </div>
   </div>
 
   <section>

@@ -8,6 +8,11 @@ coverage.html
 *.test
 *.out
 
+# environment secrets
+.env
+.env.*
+!.env.example
+
 # state runtime
 data/state.json
 
