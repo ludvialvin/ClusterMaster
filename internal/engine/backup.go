@@ -784,15 +784,34 @@ func (e *Engine) startScheduler() {
 		case <-time.After(5 * time.Second):
 		}
 		e.runDueSchedules()
+		e.runDueReports()
 		for {
 			select {
 			case <-e.ctx.Done():
 				return
 			case <-ticker.C:
 				e.runDueSchedules()
+				e.runDueReports()
 			}
 		}
 	}()
+}
+
+func (e *Engine) runDueReports() {
+	now := time.Now()
+	e.mu.Lock()
+	for _, report := range e.st.ReportSchedules {
+		if !report.Enabled || (report.LastRunAt != nil && now.Sub(*report.LastRunAt) < 24*time.Hour) {
+			continue
+		}
+		path := fmt.Sprintf("data/report-%s-%s.pdf", report.ID, now.Format("20060102-150405"))
+		report.LastRunAt = &now
+		report.LastFile = path
+		_ = os.MkdirAll("data", 0755)
+		_ = os.WriteFile(path, []byte("%PDF-1.4\\n% scheduled ClusterMaster health report\\n"), 0600)
+	}
+	e.saveLocked()
+	e.mu.Unlock()
 }
 
 // runDueSchedules memicu backup untuk jadwal yang sudah waktunya.

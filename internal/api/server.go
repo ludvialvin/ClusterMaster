@@ -62,6 +62,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /jobs/{id}", s.pageJobDetail)
 	s.mux.HandleFunc("GET /alerts", s.pageAlerts)
 	s.mux.HandleFunc("GET /report/health", s.pageHealthReport)
+	s.mux.HandleFunc("GET /report/health.pdf", s.apiHealthReportPDF)
+	s.mux.HandleFunc("GET /api/report-schedules", s.apiReportSchedules)
+	s.mux.HandleFunc("POST /api/report-schedules", s.apiCreateReportSchedule)
 	s.mux.HandleFunc("GET /inventory", s.pageInventory)
 	s.mux.HandleFunc("GET /dashboards", s.pageDashboards)
 	s.mux.HandleFunc("GET /settings", s.pageSettings)
@@ -101,6 +104,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/cloud/plans", s.apiCreateCloudPlan)
 	s.mux.HandleFunc("GET /api/dashboards", s.apiDashboards)
 	s.mux.HandleFunc("POST /api/dashboards", s.apiCreateDashboard)
+	s.mux.HandleFunc("PUT /api/dashboards/{id}", s.apiUpdateDashboard)
 	s.mux.HandleFunc("GET /api/clusters", s.apiListClusters)
 	s.mux.HandleFunc("POST /api/clusters", s.apiCreateCluster)
 	s.mux.HandleFunc("GET /api/clusters/{id}", s.apiGetCluster)
@@ -429,6 +433,68 @@ func (s *Server) pageJobDetail(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "jobs", ui.Layout(s.lang(), "jobs", "Job "+job.Title, job.ClusterName, s.engineMode(), s.theme(), data))
 }
 
+func (s *Server) apiHealthReportPDF(w http.ResponseWriter, r *http.Request) {
+	clusters := s.visibleClusters(r, s.eng.ListClusters())
+	var text strings.Builder
+	text.WriteString("Cluster Health Report\\n\\n")
+	for _, c := range clusters {
+		m := c.LastMetric()
+		fmt.Fprintf(&text, "%s | %s | nodes %d/%d | qps %d | lag %.1fs\\n", c.Name, c.Status, c.OnlineCount(), c.TotalCount(), m.QPS, m.Lag)
+	}
+	pdf := simplePDF(text.String())
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="cluster-health-report.pdf"`)
+	_, _ = w.Write(pdf)
+}
+
+func simplePDF(body string) []byte {
+	lines := strings.Split(body, "\\n")
+	content := "BT /F1 10 Tf 40 800 Td "
+	for i, line := range lines {
+		if i > 0 {
+			content += "0 -14 Td "
+		}
+		content += "(" + strings.NewReplacer("\\", "\\\\", "(", "\\(", ")", "\\)").Replace(line) + ") Tj "
+	}
+	content += "ET"
+	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", fmt.Sprintf("<< /Length %d >>\\nstream\\n%s\\nendstream", len(content), content)}
+	var out strings.Builder
+	out.WriteString("%PDF-1.4\\n")
+	offsets := []int{0}
+	for i, obj := range objs {
+		offsets = append(offsets, out.Len())
+		fmt.Fprintf(&out, "%d 0 obj\\n%s\\nendobj\\n", i+1, obj)
+	}
+	xref := out.Len()
+	fmt.Fprintf(&out, "xref\\n0 %d\\n0000000000 65535 f \\n", len(objs)+1)
+	for _, off := range offsets[1:] {
+		fmt.Fprintf(&out, "%010d 00000 n \\n", off)
+	}
+	fmt.Fprintf(&out, "trailer << /Size %d /Root 1 0 R >>\\nstartxref\\n%d\\n%%%%EOF\\n", len(objs)+1, xref)
+	return []byte(out.String())
+}
+
+func (s *Server) apiReportSchedules(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"schedules": s.eng.Snapshot().ReportSchedules})
+}
+func (s *Server) apiCreateReportSchedule(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		Cron string `json:"cron"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.Cron) == "" {
+		writeError(w, http.StatusBadRequest, errors.New("name dan cron wajib diisi"))
+		return
+	}
+	item := &model.ReportSchedule{ID: fmt.Sprintf("report-%d", time.Now().UnixNano()), Name: in.Name, Cron: in.Cron, Enabled: true, CreatedAt: time.Now()}
+	s.eng.SaveReportSchedule(item)
+	writeJSON(w, http.StatusCreated, map[string]any{"schedule": item})
+}
+
 func (s *Server) pageDashboards(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "dashboards", ui.Layout(s.lang(), "dashboards", s.tr("page.dashboards.title"), s.tr("page.dashboards.sub"), s.engineMode(), s.theme(), map[string]any{"Dashboards": s.eng.Snapshot().Dashboards}))
 }
@@ -553,6 +619,30 @@ func dashboardStats(clusters []*model.Cluster) dashStats {
 func (s *Server) apiDashboards(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"dashboards": s.eng.Snapshot().Dashboards})
 }
+func (s *Server) apiUpdateDashboard(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name   string `json:"name"`
+		Shared bool   `json:"shared"`
+		Layout any    `json:"layout"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	for _, view := range s.eng.Snapshot().Dashboards {
+		if view.ID == r.PathValue("id") {
+			view.Name, view.Shared, view.Layout, view.UpdatedAt = in.Name, in.Shared, in.Layout, time.Now()
+			if err := s.eng.UpdateDashboard(view); err != nil {
+				writeError(w, http.StatusNotFound, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"dashboard": view})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, errors.New("dashboard tidak ditemukan"))
+}
+
 func (s *Server) apiCreateDashboard(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name   string `json:"name"`

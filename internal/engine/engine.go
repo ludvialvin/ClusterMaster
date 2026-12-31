@@ -185,6 +185,9 @@ func normalizeState(st *model.State) {
 	if st.Dashboards == nil {
 		st.Dashboards = []*model.DashboardView{}
 	}
+	if st.ReportSchedules == nil {
+		st.ReportSchedules = []*model.ReportSchedule{}
+	}
 	if st.Tenants == nil {
 		st.Tenants = []*model.Tenant{}
 	}
@@ -745,6 +748,24 @@ func (e *Engine) SaveDashboard(item *model.DashboardView) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.st.Dashboards = append(e.st.Dashboards, item)
+	e.saveLocked()
+}
+func (e *Engine) UpdateDashboard(item *model.DashboardView) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i, old := range e.st.Dashboards {
+		if old.ID == item.ID {
+			e.st.Dashboards[i] = item
+			e.saveLocked()
+			return nil
+		}
+	}
+	return errors.New("dashboard tidak ditemukan")
+}
+func (e *Engine) SaveReportSchedule(item *model.ReportSchedule) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.st.ReportSchedules = append(e.st.ReportSchedules, item)
 	e.saveLocked()
 }
 

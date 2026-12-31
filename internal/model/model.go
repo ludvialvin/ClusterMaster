@@ -384,22 +384,23 @@ type Tenant struct {
 
 // State adalah seluruh state yang dipersist ke disk.
 type State struct {
-	SchemaVersion int                `json:"schema_version"`
-	Seq           uint64             `json:"seq"`
-	Settings      Settings           `json:"settings"`
-	Clusters      []*Cluster         `json:"clusters"`
-	Jobs          []*Job             `json:"jobs"`
-	Events        []*Event           `json:"events"`
-	Alerts        []*Alert           `json:"alerts,omitempty"`
-	Inventory     []*InventoryHost   `json:"inventory,omitempty"`
-	Containers    []*Container       `json:"containers,omitempty"`
-	CloudPlans    []*CloudPlan       `json:"cloud_plans,omitempty"`
-	Deliveries    []*Delivery        `json:"deliveries,omitempty"`
-	Dashboards    []*DashboardView   `json:"dashboards,omitempty"`
-	Targets       []*BackupTarget    `json:"backup_targets"`
-	Schedules     []*BackupSchedule  `json:"backup_schedules"`
-	Backups       []*Backup          `json:"backups"`
-	Templates     []*ClusterTemplate `json:"cluster_templates,omitempty"`
+	SchemaVersion   int                `json:"schema_version"`
+	Seq             uint64             `json:"seq"`
+	Settings        Settings           `json:"settings"`
+	Clusters        []*Cluster         `json:"clusters"`
+	Jobs            []*Job             `json:"jobs"`
+	Events          []*Event           `json:"events"`
+	Alerts          []*Alert           `json:"alerts,omitempty"`
+	Inventory       []*InventoryHost   `json:"inventory,omitempty"`
+	Containers      []*Container       `json:"containers,omitempty"`
+	CloudPlans      []*CloudPlan       `json:"cloud_plans,omitempty"`
+	Deliveries      []*Delivery        `json:"deliveries,omitempty"`
+	Dashboards      []*DashboardView   `json:"dashboards,omitempty"`
+	ReportSchedules []*ReportSchedule  `json:"report_schedules,omitempty"`
+	Targets         []*BackupTarget    `json:"backup_targets"`
+	Schedules       []*BackupSchedule  `json:"backup_schedules"`
+	Backups         []*Backup          `json:"backups"`
+	Templates       []*ClusterTemplate `json:"cluster_templates,omitempty"`
 	// Users dan Sessions untuk autentikasi (kosong = belum ada akun).
 	Users    []*auth.User    `json:"users,omitempty"`
 	Sessions []*auth.Session `json:"sessions,omitempty"`

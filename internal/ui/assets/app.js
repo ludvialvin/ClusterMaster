@@ -646,12 +646,11 @@
   // ------------------------------------------------------------ custom dashboards
   function bindDashboards() {
     const btn = $("[data-dashboard-add]");
-    if (!btn) return;
-    btn.addEventListener("click", async () => {
-      const name = prompt(tr("dashboards.name_prompt"));
-      if (!name) return;
-      try { await api("POST", "/api/dashboards", {name, shared: false, layout: {widgets: ["health", "metrics", "activity"]}}); location.reload(); }
-      catch (e) { toast(e.message, "error"); }
+    if (btn) btn.addEventListener("click", async () => { const name = prompt(tr("dashboards.name_prompt")); if (!name) return; try { await api("POST", "/api/dashboards", {name, shared: false, layout: {widgets: ["health", "metrics", "activity"]}}); location.reload(); } catch (e) { toast(e.message, "error"); } });
+    $$('[data-dashboard-editor]').forEach((editor) => {
+      const grid = $("[data-widget-grid]", editor); let dragged = null;
+      $$('[data-widget]', grid).forEach((widget) => { widget.addEventListener("dragstart", () => { dragged = widget; widget.classList.add("is-dragging"); }); widget.addEventListener("dragend", () => { widget.classList.remove("is-dragging"); dragged = null; }); widget.addEventListener("dragover", (e) => { e.preventDefault(); }); widget.addEventListener("drop", (e) => { e.preventDefault(); if (dragged && dragged !== widget) grid.insertBefore(dragged, widget); }); });
+      $("[data-dashboard-save]", editor).addEventListener("click", async () => { const layout = {widgets: $$('[data-widget]', grid).map((w) => w.dataset.widget)}; try { await api("PUT", `/api/dashboards/${encodeURIComponent(editor.dataset.dashboardEditor)}`, {layout}); toast(tr("dashboards.saved"), "ok"); } catch (e) { toast(e.message, "error"); } });
     });
   }
 

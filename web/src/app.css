@@ -163,6 +163,15 @@
   .dashboard-action {
     @apply flex items-center gap-3 rounded-xl border border-white/8 bg-white/[0.02] px-3 py-2.5 text-xs text-slate-300 transition hover:border-cyan-400/30 hover:bg-cyan-400/[0.05] hover:text-white;
   }
+  .dashboard-widget {
+    @apply min-h-24 cursor-grab rounded-xl border border-white/8 bg-white/[0.025] p-4 text-sm text-slate-200 transition hover:border-cyan-400/30 hover:bg-cyan-400/[0.05] active:cursor-grabbing;
+  }
+  .dashboard-widget span {
+    @apply mt-2 block text-[11px] text-slate-500;
+  }
+  .dashboard-widget.is-dragging {
+    @apply opacity-40 ring-2 ring-cyan-400/40;
+  }
   .dashboard-action span {
     @apply grid h-7 w-7 shrink-0 place-items-center rounded-lg text-sm font-semibold;
   }

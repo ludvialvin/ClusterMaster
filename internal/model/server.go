@@ -18,6 +18,17 @@ type Delivery struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// ReportSchedule menyimpan jadwal laporan kesehatan berkala.
+type ReportSchedule struct {
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Cron      string     `json:"cron"`
+	Enabled   bool       `json:"enabled"`
+	LastRunAt *time.Time `json:"last_run_at,omitempty"`
+	LastFile  string     `json:"last_file,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
 // DashboardView menyimpan widget dan layout dashboard custom.
 type DashboardView struct {
 	ID        string    `json:"id"`
